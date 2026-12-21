@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type AccountState, type BadgeState, type Deployment, expert, loadDeployment, loadState, short, xlm } from './chain';
 
 const REPO = 'https://github.com/Square-4/lanyard';
+// Your own run (`npm run demo`) only exists on your machine, so only link to it there.
+const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 
 function keyName(d: Deployment, g: string): string {
   const entry = Object.entries(d.keys).find(([, v]) => v === g);
@@ -114,17 +116,17 @@ export default function App() {
           {run === 'last' ? 'Your own run from `npm run demo`. ' : 'The reference org from the README. '}
           Live state is read from Testnet each time you load or refresh. The history comes from the run's log, and each entry
           links to its transaction.
-          {run === 'reference' ? (
-            <>
-              {' '}
-              <a href="?run=last">View your local run</a>
-            </>
-          ) : (
+          {run === 'last' ? (
             <>
               {' '}
               <a href="?">View the reference org</a>
             </>
-          )}
+          ) : isLocal ? (
+            <>
+              {' '}
+              <a href="?run=last">View your local run</a>
+            </>
+          ) : null}
         </p>
       </section>
 
