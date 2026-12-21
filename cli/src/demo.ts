@@ -1,339 +1,114 @@
-// npm run demo: deploys a fresh Lanyard org on Stellar Testnet and runs the
-// whole people-lifecycle against it, with real keys and real transactions.
+// npm run demo: deploys a fresh Lanyard org on Stellar Testnet and takes it
+// through hiring-to-leaving, with real keys and real transactions.
 //
 //   npm run demo              -> your own run (deployments/last-run.json)
 //   npm run demo -- --publish -> the reference run the README and live page use
 //
-// Nothing is mocked: every "ok" step is a Testnet transaction, and every
-// "refused" step is the network's own simulation refusing to authorize it,
-// with the contract error code that caused it.
+// Nothing is mocked. Every "ok" is a Testnet transaction. Every "refused" is
+// the network running the contracts' checks in simulation and saying no, and
+// the demo stops if it says no for any reason other than the expected one.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Address, Asset, Keypair, Operation, TransactionBuilder, BASE_FEE, nativeToScVal, xdr } from '@stellar/stellar-sdk';
-import {
-  PASSPHRASE,
-  RPC_URL,
-  type Approval,
-  type Refused,
-  type Sent,
-  explorerTx,
-  friendbot,
-  invoke,
-  predictContractId,
-  read,
-  send,
-  server,
-  submitOp,
-  waitFor,
-} from './stellar.js';
+import { Org, RPC_URL, type Refused, type Sent, type Step, describe, explorerTx, toStep } from 'lanyard-sdk';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const publish = process.argv.includes('--publish');
-const XLM = Asset.native().contractId(PASSPHRASE);
-const STROOPS = 10_000_000n;
-const xlm = (n: number) => BigInt(n) * STROOPS;
-
-const addr = (a: string) => new Address(a).toScVal();
-const u32 = (n: number) => nativeToScVal(n, { type: 'u32' });
-const i128 = (n: bigint) => nativeToScVal(n, { type: 'i128' });
-const str = (s: string) => nativeToScVal(s, { type: 'string' });
-const vec = (v: xdr.ScVal[]) => xdr.ScVal.scvVec(v);
-
-type Step = {
-  n: number;
-  title: string;
-  who: string;
-  expect: 'ok' | 'refused';
-  /** For a refusal: the contract error that must be the cause. */
-  expectReason?: string;
-  ok: boolean;
-  hash?: string;
-  ledger?: number;
-  reason?: string;
-  at: string;
-};
+/** Seconds of notice before a recovery takes effect. A real org would use a day or more. */
+const RECOVERY_DELAY = 30;
 
 const color = (c: number, s: string) => (process.stdout.isTTY ? `\x1b[${c}m${s}\x1b[0m` : s);
 const steps: Step[] = [];
 
-async function step(
-  title: string,
-  who: string,
-  want: 'ok' | { refused: string },
-  run: () => Promise<Sent | Refused>,
-): Promise<Sent | Refused> {
+/** Run one step and stop the demo unless it ends exactly as `want` says:
+ *  'ok', or the name of the contract error that must refuse it. */
+async function step(title: string, who: string, want: string, run: () => Promise<Sent | Refused>) {
   const n = steps.length + 1;
-  const expect = want === 'ok' ? 'ok' : 'refused';
-  const expectReason = want === 'ok' ? undefined : want.refused;
   process.stdout.write(`${String(n).padStart(2)}. ${title} ... `);
   const r = await run();
-  const s: Step = { n, title, who, expect, expectReason, ok: r.ok, at: new Date().toISOString() };
-  if (r.ok) {
-    s.hash = r.hash;
-    s.ledger = r.ledger;
-  } else {
-    s.reason = r.reason;
-  }
-  steps.push(s);
-  const asExpected = r.ok ? expect === 'ok' : r.reason === expectReason;
-  const label = r.ok ? color(32, 'ok') : color(33, `refused: ${r.reason}`);
-  console.log(`${label}${asExpected ? '' : color(31, '  <-- NOT AS EXPECTED')}`);
+  steps.push(toStep(n, title, who, r));
+  const got = r.ok ? 'ok' : r.reason;
+  console.log(r.ok ? color(32, 'ok') : color(33, `refused: ${got}`));
   if (r.ok) console.log(`      ${explorerTx(r.hash)}`);
-  if (!asExpected) {
-    if (!r.ok) console.log(r.detail);
-    throw new Error(`step ${n} did not go as expected`);
-  }
-  return r;
-}
-
-function must(r: Sent | Refused, what: string): Sent {
-  if (!r.ok) throw new Error(`${what} failed: ${r.reason}\n${r.detail}`);
-  return r;
-}
-
-async function deployContract(payer: Keypair, wasmHash: Buffer, args: xdr.ScVal[], salt = randomBytes(32)) {
-  const id = predictContractId(payer.publicKey(), salt);
-  const op = Operation.createCustomContract({ address: new Address(payer.publicKey()), wasmHash, salt, constructorArgs: args });
-  const r = must(await submitOp(payer, op), `deploy ${id}`);
-  return { id, hash: r.hash };
-}
-
-async function uploadWasm(payer: Keypair, file: string) {
-  const wasm = readFileSync(file);
-  const wasmHash = createHash('sha256').update(wasm).digest();
-  const r = must(await submitOp(payer, Operation.uploadContractWasm({ wasm })), `upload ${file}`);
-  return { wasmHash, hash: r.hash };
+  if (got !== want) throw new Error(`step ${n} should have been "${want}"${r.ok ? '' : `\n${r.detail}`}`);
 }
 
 async function main() {
-  console.log(`Lanyard demo on Stellar Testnet (${RPC_URL})\n`);
-  const payer = Keypair.random();
-  const people = {
-    alice: Keypair.random(),
-    bob: Keypair.random(),
-    carol: Keypair.random(),
-    dave: Keypair.random(),
-    bobNewPhone: Keypair.random(),
-    aliceNewPhone: Keypair.random(),
-  };
-  const vendor = Keypair.random();
-  const setupTx: Record<string, string> = {};
-  // Saved before anything is funded, so a run that stops halfway leaves its
-  // keys behind. They stay on this machine (.secrets is gitignored).
-  mkdirSync(path.join(root, '.secrets'), { recursive: true });
-  writeFileSync(
-    path.join(root, '.secrets', publish ? 'testnet-keys.local.json' : 'last-run-keys.local.json'),
-    JSON.stringify(
-      {
-        payer: payer.secret(),
-        vendor: vendor.secret(),
-        ...Object.fromEntries(Object.entries(people).map(([k, v]) => [k, v.secret()])),
-      },
-      null,
-      2,
-    ),
-  );
-
-  console.log('Setup');
-  console.log('  funding a fee payer with friendbot');
-  await friendbot(payer.publicKey());
-
-  console.log("  creating the people's G accounts and a vendor account");
-  {
-    const src = await server.getAccount(payer.publicKey());
-    const b = new TransactionBuilder(src, { fee: String(Number(BASE_FEE) * 10), networkPassphrase: PASSPHRASE });
-    for (const kp of [...Object.values(people), vendor])
-      b.addOperation(Operation.createAccount({ destination: kp.publicKey(), startingBalance: '5' }));
-    const tx = b.setTimeout(120).build();
-    tx.sign(payer);
-    const sent = await send(tx);
-    if (sent.status !== 'PENDING') throw new Error(`creating accounts failed: ${sent.status}`);
-    const done = await waitFor(sent.hash);
-    if (done.status !== 'SUCCESS') throw new Error(`creating accounts failed: ${done.status}`);
-    setupTx.createAccounts = sent.hash;
-  }
-
-  const wasmDir = path.join(root, 'deployments', 'wasm');
-  console.log('  uploading contract code');
-  const badgeWasm = await uploadWasm(payer, path.join(wasmDir, 'lanyard_badge.wasm'));
-  const teamWasm = await uploadWasm(payer, path.join(wasmDir, 'lanyard_team_account.wasm'));
-  setupTx.uploadBadge = badgeWasm.hash;
-  setupTx.uploadTeamAccount = teamWasm.hash;
-
-  // The admin account is the org of every badge and every account, itself
-  // included. Its address is fixed by (deployer, salt), so badges can name it
-  // before it exists.
-  const adminSalt = randomBytes(32);
-  const admin = predictContractId(payer.publicKey(), adminSalt);
-
-  console.log('  deploying one badge per person');
-  const badge: Record<'alice' | 'bob' | 'carol' | 'dave', string> = { alice: '', bob: '', carol: '', dave: '' };
-  const labels = { alice: 'Alice (finance)', bob: 'Bob (engineering)', carol: 'Carol (CEO)', dave: 'Dave (ops)' };
-  for (const name of ['alice', 'bob', 'carol', 'dave'] as const) {
-    const d = await deployContract(payer, badgeWasm.wasmHash, [addr(admin), addr(people[name].publicKey()), str(labels[name])]);
-    badge[name] = d.id;
-    setupTx[`badge_${name}`] = d.hash;
-  }
-
-  console.log('  deploying the admin, ops and payroll team accounts');
-  const noLimits = vec([]);
-  const xlmLimit = (n: number) => vec([vec([addr(XLM), i128(xlm(n))])]);
-  const adminAcct = await deployContract(
-    payer,
-    teamWasm.wasmHash,
-    [addr(admin), vec([addr(badge.alice), addr(badge.bob), addr(badge.carol)]), u32(2), u32(2), noLimits],
-    adminSalt,
-  );
-  if (adminAcct.id !== admin) throw new Error('admin address prediction mismatch');
-  setupTx.account_admin = adminAcct.hash;
-  const ops = await deployContract(payer, teamWasm.wasmHash, [
-    addr(admin),
-    vec([addr(badge.bob), addr(badge.dave)]),
-    u32(1),
-    u32(2),
-    xlmLimit(100),
-  ]);
-  setupTx.account_ops = ops.hash;
-  const payroll = await deployContract(payer, teamWasm.wasmHash, [
-    addr(admin),
-    vec([addr(badge.alice), addr(badge.dave)]),
-    u32(1),
-    u32(2),
-    xlmLimit(100),
-  ]);
-  setupTx.account_payroll = payroll.hash;
-
-  console.log('  funding ops (600 XLM) and payroll (400 XLM)');
-  setupTx.fund_ops = must(
-    await invoke(payer, XLM, 'transfer', [addr(payer.publicKey()), addr(ops.id), i128(xlm(600))]),
-    'fund ops',
-  ).hash;
-  setupTx.fund_payroll = must(
-    await invoke(payer, XLM, 'transfer', [addr(payer.publicKey()), addr(payroll.id), i128(xlm(400))]),
-    'fund payroll',
-  ).hash;
-
-  const pay = (account: string, signers: { badge: string; key: Keypair }[], amount: number) =>
-    invoke(
-      payer,
-      XLM,
-      'transfer',
-      [addr(account), addr(vendor.publicKey()), i128(xlm(amount))],
-      [{ kind: 'team', account, badges: signers }],
-    );
-  const as = (name: keyof typeof badge, key: Keypair) => ({ badge: badge[name], key });
-  const byAdmins = (...signers: { badge: string; key: Keypair }[]): Approval => ({
-    kind: 'team',
-    account: admin,
-    badges: signers,
+  const started = Date.now();
+  console.log(`Lanyard demo on Stellar Testnet (${RPC_URL})\n\nSetup`);
+  const wasm = (name: string) => new Uint8Array(readFileSync(path.join(root, 'deployments', 'wasm', name)));
+  const org = await Org.create({
+    wasm: { badge: wasm('lanyard_badge.wasm'), teamAccount: wasm('lanyard_team_account.wasm') },
+    recoveryDelay: RECOVERY_DELAY,
+    onProgress: (line) => console.log(`  ${line}`),
+    onKeys: (keys) => {
+      // Throwaway Testnet keys. They stay on this machine: .secrets is gitignored.
+      mkdirSync(path.join(root, '.secrets'), { recursive: true });
+      const file = publish ? 'testnet-keys.local.json' : 'last-run-keys.local.json';
+      writeFileSync(path.join(root, '.secrets', file), JSON.stringify(keys, null, 2));
+    },
   });
+  const now = (...names: Parameters<Org['signer']>[0][]) => names.map((n) => org.signer(n));
 
-  console.log('\nLifecycle');
-  await step('Dave pays a 25 XLM bill from Ops on his own', 'Dave', 'ok', () => pay(ops.id, [as('dave', people.dave)], 25));
-  await step(
-    'Dave tries 150 XLM from Ops on his own (over the 100 XLM daily limit)',
-    'Dave',
-    { refused: 'NotEnoughSigners' },
-    () => pay(ops.id, [as('dave', people.dave)], 150),
+  console.log('\nEveryday spending');
+  await step('Dave pays a 25 XLM bill from Ops on his own', 'Dave', 'ok', () => org.pay('ops', now('dave'), 25));
+  await step('Dave tries to pay 150 XLM on his own, over the 100 XLM daily limit', 'Dave', 'NotEnoughSigners', () =>
+    org.pay('ops', now('dave'), 150),
   );
-  await step('Dave pays 20 XLM from Payroll with the same badge', 'Dave', 'ok', () =>
-    pay(payroll.id, [as('dave', people.dave)], 20),
+  await step('Dave pays 20 XLM from Payroll with the same badge', 'Dave', 'ok', () => org.pay('payroll', now('dave'), 20));
+
+  console.log('\nBob loses his phone');
+  await step("Two admins start moving Bob's badge to a new phone", 'Alice + Carol', 'ok', () =>
+    org.startRecovery('bob', ['alice', 'carol']),
   );
-  await step("Bob loses his phone: Alice and Carol move Bob's badge to his new key", 'Alice + Carol', 'ok', () =>
-    invoke(
-      payer,
-      badge.bob,
-      'recover',
-      [addr(people.bobNewPhone.publicKey())],
-      [byAdmins(as('alice', people.alice), as('carol', people.carol)), { kind: 'key', key: people.bobNewPhone }],
-    ),
+  await step("Whoever has Bob's lost phone tries to pay from Ops", "Bob's lost phone", 'RecoveryPending', () =>
+    org.pay('ops', now('bob'), 10),
   );
-  await step("Bob's old key tries to pay from Ops", 'Bob (old key)', { refused: 'WrongKey' }, () =>
-    pay(ops.id, [as('bob', people.bob)], 10),
+  await step('Someone tries to finish the recovery before the notice is over', 'anyone', 'TooEarly', () =>
+    org.finishRecovery('bob'),
   );
-  await step("Bob's new key pays 10 XLM from Ops, no change to Ops needed", 'Bob (new key)', 'ok', () =>
-    pay(ops.id, [as('bob', people.bobNewPhone)], 10),
+  await step('Meanwhile Alice gets a new phone and moves her own badge to it', 'Alice', 'ok', () => org.rotate('alice'));
+  await step("The notice is over: Bob's badge moves to his new phone", 'anyone', 'ok', () =>
+    org.finishRecovery('bob', { wait: true }),
   );
-  await step('Bob (new key) and Dave approve the 150 XLM payment from Ops together', 'Bob + Dave', 'ok', () =>
-    pay(ops.id, [as('bob', people.bobNewPhone), as('dave', people.dave)], 150),
+  await step("Bob's lost phone tries again", "Bob's lost phone", 'WrongKey', () => org.pay('ops', [org.oldPhone('bob')], 10));
+  await step("Bob's new phone pays 10 XLM from Ops, which nobody edited", 'Bob', 'ok', () => org.pay('ops', now('bob'), 10));
+  await step('Bob and Dave approve the 150 XLM payment together', 'Bob + Dave', 'ok', () =>
+    org.pay('ops', now('bob', 'dave'), 150),
   );
-  await step('Alice gets a new phone and rotates her own key', 'Alice', 'ok', () =>
-    invoke(
-      payer,
-      badge.alice,
-      'rotate',
-      [addr(people.aliceNewPhone.publicKey())],
-      [
-        { kind: 'badge', badge: badge.alice, key: people.alice },
-        { kind: 'key', key: people.aliceNewPhone },
-      ],
-    ),
+
+  console.log('\nTwo admins try to take over a badge');
+  await step("Alice and Bob start moving Carol's badge without asking her", 'Alice + Bob', 'ok', () =>
+    org.startRecovery('carol', ['alice', 'bob']),
   );
-  await step("Dave leaves: Alice and Carol revoke Dave's badge in one transaction", 'Alice + Carol', 'ok', () =>
-    invoke(payer, badge.dave, 'revoke', [], [byAdmins(as('alice', people.aliceNewPhone), as('carol', people.carol))]),
+  await step('Carol sees the notice and refuses, with the phone she still has', 'Carol', 'ok', () => org.cancelRecovery('carol'));
+
+  console.log('\nDave leaves');
+  await step("Two admins revoke Dave's badge, once", 'Alice + Carol', 'ok', () => org.revoke('dave', ['alice', 'carol']));
+  await step('Dave tries to pay from Ops', 'Dave', 'Revoked', () => org.pay('ops', now('dave'), 5));
+  await step('Dave tries to pay from Payroll', 'Dave', 'Revoked', () => org.pay('payroll', now('dave'), 5));
+  await step('The admins put Carol on Payroll in his place', 'Alice + Bob', 'ok', () =>
+    org.addMember('payroll', 'carol', ['alice', 'bob']),
   );
-  await step("Dave's key tries to pay from Ops", 'Dave', { refused: 'Revoked' }, () => pay(ops.id, [as('dave', people.dave)], 5));
-  await step("Dave's key tries to pay from Payroll", 'Dave', { refused: 'Revoked' }, () =>
-    pay(payroll.id, [as('dave', people.dave)], 5),
-  );
-  await step('Admins put Carol on Payroll in place of Dave', 'Alice + Bob', 'ok', () =>
-    invoke(
-      payer,
-      payroll.id,
-      'add_member',
-      [addr(badge.carol)],
-      [byAdmins(as('alice', people.aliceNewPhone), as('bob', people.bobNewPhone))],
-    ),
-  );
-  await step('Admins take Dave off Payroll', 'Alice + Bob', 'ok', () =>
-    invoke(
-      payer,
-      payroll.id,
-      'remove_member',
-      [addr(badge.dave)],
-      [byAdmins(as('alice', people.aliceNewPhone), as('bob', people.bobNewPhone))],
-    ),
+  await step('The admins take Dave off Payroll', 'Alice + Bob', 'ok', () =>
+    org.removeMember('payroll', 'dave', ['alice', 'bob']),
   );
   await step('Alice and Carol pay a 150 XLM invoice from Payroll', 'Alice + Carol', 'ok', () =>
-    pay(payroll.id, [as('alice', people.aliceNewPhone), as('carol', people.carol)], 150),
+    org.pay('payroll', now('alice', 'carol'), 150),
   );
 
-  const vendorPaid = await read<bigint>(XLM, 'balance', [addr(vendor.publicKey())]);
-  console.log(`\nVendor received ${Number(vendorPaid) / 1e7} XLM in total.`);
+  const file = publish ? 'testnet.json' : 'last-run.json';
+  const record = JSON.stringify(describe(org, steps), null, 2) + '\n';
+  writeFileSync(path.join(root, 'deployments', file), record);
+  writeFileSync(path.join(root, 'web', 'public', file), record);
 
-  const deployment = {
-    network: 'testnet',
-    rpcUrl: RPC_URL,
-    createdAt: new Date().toISOString(),
-    xlm: XLM,
-    wasmHashes: { badge: badgeWasm.wasmHash.toString('hex'), teamAccount: teamWasm.wasmHash.toString('hex') },
-    payer: payer.publicKey(),
-    vendor: vendor.publicKey(),
-    badges: (['alice', 'bob', 'carol', 'dave'] as const).map((n) => ({ name: n, label: labels[n], id: badge[n] })),
-    accounts: [
-      { name: 'admin', id: admin, note: 'Org root: recovers/revokes badges, manages members. 2 of 3.' },
-      { name: 'ops', id: ops.id, note: '1 badge up to 100 XLM/day, else 2.' },
-      { name: 'payroll', id: payroll.id, note: '1 badge up to 100 XLM/day, else 2.' },
-    ],
-    keys: Object.fromEntries(Object.entries(people).map(([k, v]) => [k, v.publicKey()])),
-    setupTx,
-    lifecycle: steps,
-  };
-
-  const outName = publish ? 'testnet.json' : 'last-run.json';
-  mkdirSync(path.join(root, 'deployments'), { recursive: true });
-  writeFileSync(path.join(root, 'deployments', outName), JSON.stringify(deployment, null, 2));
-  writeFileSync(path.join(root, 'web', 'public', outName), JSON.stringify(deployment, null, 2));
   const ok = steps.filter((s) => s.ok).length;
-  console.log(`\n${steps.length} steps as expected (${ok} transactions, ${steps.length - ok} refusals).`);
-  console.log(`Written: deployments/${outName}`);
+  const secs = Math.round((Date.now() - started) / 1000);
   console.log(
-    publish
-      ? 'Live page: https://square-4.github.io/lanyard/'
-      : 'See it in the browser: npm run web, then open http://127.0.0.1:5173/?run=last',
+    `\nAll ${steps.length} steps went as expected: ${ok} transactions, ${steps.length - ok} refusals, ${secs} seconds.`,
   );
+  console.log(`Written to deployments/${file}`);
+  if (!publish) console.log('See this org in the browser: npm run web, then open http://127.0.0.1:5173/?run=last');
 }
 
 main().catch((e) => {

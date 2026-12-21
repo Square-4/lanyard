@@ -1,4 +1,4 @@
-name: Deploy the read-only Lanyard page to GitHub Pages
+name: Deploy the Lanyard page to GitHub Pages
 
 on:
   push:

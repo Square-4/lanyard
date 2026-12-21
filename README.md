@@ -9,12 +9,14 @@ So the three things that normally mean editing every account a person is on happ
 | Event | What you do | What happens on every account |
 |---|---|---|
 | New phone | The person rotates their badge to the new key (old and new key both sign) | New key works, old key is refused |
-| Lost phone | Two admins recover the badge to a new key | Same, without the lost key |
+| Lost phone | Two admins start a recovery. The badge pauses at once and moves to the new key after a notice period, unless the person objects | Lost key refused from the first moment, new key works after the notice |
 | Someone leaves | Two admins revoke the badge | Refused everywhere from that ledger on, including accounts nobody has touched |
 
-Live, read-only view of the reference org: **https://square-4.github.io/lanyard/**
+**Try it in your browser, no wallet needed: https://square-4.github.io/lanyard/#try**
 
-![People and their badges, read live from Testnet](docs/screenshots/people.jpg)
+It opens an org of your own on Testnet in under a minute. Then you pay bills, lose phones and fire people, and see what the network allows. The keys are made in the tab and forgotten when you close it.
+
+![An org opened in the browser: the guided tour and the payment form](docs/screenshots/try-it.jpg)
 
 ## The problem
 
@@ -43,30 +45,34 @@ payment  ───────────────────►  Ops accou
 
 **Badge** (`contracts/badge`, one per person)
 
-- Stores `org`, `key`, `label`, `revoked` and `key_version`.
-- `__check_auth` refuses if the badge is revoked. It also refuses unless the key attached under it is exactly the current key. Then it delegates to that key.
+- Stores `org`, `key`, `label`, `revoked`, `key_version`, a recovery delay and any recovery under way.
+- `__check_auth` refuses if the badge is revoked or paused, and unless the key attached under it is exactly the current key. Then it delegates to that key.
 - `rotate(new_key)` needs the badge itself (so its current key) and the new key.
-- `recover(new_key)` needs the `org` and the new key.
-- `revoke()` needs the `org`. There is no un-revoke.
-- Every change emits an event (`KeyChanged`, `BadgeRevoked`).
+- `start_recovery(new_key)` needs the `org` and the new key. The badge is paused from that ledger on.
+- `finish_recovery()` can be called by anyone once the notice period is over. The badge moves to the new key.
+- `cancel_recovery(ready_at)` needs the current key. It is the only thing a paused badge approves, and it names the recovery it refuses, so an unused signature can't stop a later one.
+- `revoke()` needs the `org`. There is no un-revoke and no veto.
+- Every change emits an event (`KeyChanged`, `RecoveryStarted`, `RecoveryCancelled`, `BadgeRevoked`).
 
 **Team account** (`contracts/team-account`, one per pot of money)
 
-- Stores `org`, `members` (badge addresses, at most 16), `threshold`, `large_threshold` and a daily limit per token.
-- `__check_auth` requires every attached badge to be a member, **no two of them forwarding to the same key** (a quorum counts people, not badges), and at least:
+- Stores `org`, the hash of the badge code it accepts, `members` (badge addresses, at most 16), `threshold`, `large_threshold` and a daily limit per token.
+- `__check_auth` requires every attached badge to be a member, **no two of them forwarding to the same key**, and at least:
   - `threshold` badges for **everyday** calls: only `transfer` on a token that has a daily limit, while today's total (UTC day of the ledger time) stays within it;
   - `large_threshold` badges for **everything else**: over-limit payments, tokens without a limit, `approve` and every other call, calls on the account itself, and creating contracts.
+- **A look-alike can't vote.** A contract could copy a badge's interface and approve anything. So each account is created with the hash of the real badge code and checks it at every approval, not only when a member is added.
+- Every approval emits an `Approved` event with the badges that signed, in the same transaction as the payment: the audit trail is on chain.
 - A spend is recorded against today's limit whenever a payment fits in it, whoever approves. A payment that would go over the limit (so needs the large quorum) doesn't use it up.
-- Members must be badges of the account's own org (checked when the account is created and in `add_member`), so every member can be recovered and revoked by that org.
+- Members must be badges of the account's own org, so every member can be recovered and revoked by that org.
 - Members, policy and limits are changed only by the `org`, normally the admin team account, which is itself a quorum of badges. So when a member is revoked, the admins can replace them.
-- `remove_member` and `set_policy` refuse any change that would leave fewer working (non-revoked) badges than the large quorum needs.
-- Badges and accounts extend their own storage TTL whenever they approve something, so one in daily use does not expire.
+- The constructor, `remove_member` and `set_policy` refuse a setup in which the working badges (not revoked, different keys) can't reach the large quorum.
+- Badges and accounts top up their own storage TTL to about 30 days when they approve something, so one used every month does not expire.
 
 In the reference org, the admin account's address is computed before it is deployed. That way each badge can name it as its org, and the admin account names itself.
 
 ## Security model
 
-Each claim is backed by one of the 24 tests in [`contracts/team-account/src/test.rs`](contracts/team-account/src/test.rs). The tests build real CAP-71 auth entries (account → badges → keys) and run them in the host's enforcing mode against the real badge WASM. Refusal tests check the exact contract error code, not just "it failed".
+Each claim is backed by one of the 38 tests in [`contracts/team-account/src/test.rs`](contracts/team-account/src/test.rs). The tests build real CAP-71 auth entries (account → badges → keys) and run them in the host's enforcing mode against the real badge WASM. Refusal tests check the exact contract error code, not just "it failed".
 
 | Claim | Test |
 |---|---|
@@ -84,6 +90,17 @@ Each claim is backed by one of the 24 tests in [`contracts/team-account/src/test
 | Rotating once moves the key on every account; the old key is refused | `rotating_a_key_once_moves_it_on_every_account` |
 | Rotation needs both the current and the new key | `rotate_needs_the_current_key_and_the_new_key` |
 | A lost key is recovered by the admin quorum, without the old key | `a_lost_key_is_recovered_by_the_admin_quorum` |
+| The key changes only after the notice period (`TooEarly`) | `a_recovery_waits_out_the_notice_period` |
+| The badge approves nothing while a recovery runs, and recoveries can't be stacked (`RecoveryPending`) | `a_badge_is_paused_while_its_recovery_runs` |
+| The person can veto a takeover, and is back at work at once | `the_person_can_refuse_a_takeover` |
+| Only the current key can veto (`WrongKey`) | `only_the_current_key_can_refuse_a_recovery` |
+| A veto only works on the recovery it names (`NoRecovery`) | `a_refusal_only_works_on_the_recovery_it_names` |
+| A paused badge won't approve a veto bundled with anything else | `a_paused_badge_approves_a_refusal_and_nothing_with_it` |
+| Whoever holds a stolen key can veto a recovery, but not a revoke | `a_stolen_key_can_refuse_a_recovery_but_not_a_revoke` |
+| A recovery needs the new key's signature too | `a_recovery_needs_the_new_keys_signature` |
+| Starting and refusing a recovery emit events, so people can be alerted | `recoveries_are_announced_so_the_person_can_object` |
+| Revoking drops a recovery under way | `revoking_drops_a_recovery_under_way` |
+| The notice period is at most 30 days (`BadDelay`) | `a_badge_refuses_a_notice_period_over_30_days` |
 | Only the org changes who is on an account | `only_the_org_changes_who_is_on_an_account` |
 | After a revoke, the org replaces the member and the account works again | `after_a_revoke_the_org_replaces_the_member_and_the_account_works_again` |
 | Removing a member can't drop an account below its own quorum (`BadThresholds`) | `an_account_can_never_lock_itself_out` |
@@ -91,7 +108,10 @@ Each claim is backed by one of the 24 tests in [`contracts/team-account/src/test
 | Only the org sets limits and policy; negative limits are refused (`BadLimit`) | `the_org_sets_daily_limits_and_policy` |
 | Two badges with the same key are one person, not two (`DuplicateKey`) | `two_badges_with_one_key_count_as_one_person` |
 | Rotating a badge onto a colleague's key doesn't double their vote (`DuplicateKey`) | `moving_a_badge_onto_a_colleagues_key_does_not_double_their_vote` |
-| Members must be badges of this org (`WrongOrg`); a bare key isn't accepted | `members_must_be_badges_of_this_org` |
+| Members must be badges of this org (`WrongOrg`); a bare key isn't accepted (`NotABadge`) | `members_must_be_badges_of_this_org` |
+| A contract posing as a badge can't be added, can't vote, and can be removed (`NotABadge`) | `a_contract_posing_as_a_badge_is_never_a_member` |
+| Every approval records who approved it | `every_approval_leaves_a_record_of_who_approved` |
+| Accounts and badges in use don't expire | `using_an_account_keeps_it_and_its_badges_from_expiring` |
 | An admin can't approve a change to their own badge; the others can | `an_admin_cannot_approve_changes_to_their_own_badge` |
 | The constructor rejects unusable policies, duplicates, negative limits and foreign badges | `constructor_rejects_unusable_policies` |
 
@@ -99,81 +119,86 @@ Why attached badges can't be faked: the list of delegates in a CAP-71 entry isn'
 
 ## Verify it in 5 minutes
 
-1. Open the [live page](https://square-4.github.io/lanyard/). Every number on it is read from Testnet when it loads: badges, current keys, balances, quorums, today's spend.
-2. Click any transaction in "What happened, in order" and check it on stellar.expert. In step 6, for example, Bob's *new* key pays from Ops, and Ops was never edited.
-3. Run the whole thing yourself on Testnet (`npm ci && npm run demo`, below). It deploys a fresh org and stops loudly if any step doesn't go exactly as expected, including the reason for each refusal.
+1. Open [Try it yourself](https://square-4.github.io/lanyard/#try) and press **Do it** through the nine steps of the tour. Each result links to its transaction or names the contract error that refused it. Afterwards, press **Lost phone** on Carol, then **Carol refuses**.
+2. Look at the [reference org](https://square-4.github.io/lanyard/). People and accounts are read from Testnet when the page loads, and the history links to stellar.expert. In step 10, Bob's *new* phone pays from Ops, and Ops was never edited.
+3. Run the same thing from the command line (`npm ci && npm run demo`, below). It deploys a fresh org and stops loudly if any step doesn't end exactly as expected, including the reason for each refusal.
 4. Run the contract tests (`cargo test --workspace`).
 
-![Team accounts and the lifecycle log](docs/screenshots/accounts-and-history.jpg)
+![Team accounts and the lifecycle log of the reference org](docs/screenshots/accounts-and-history.jpg)
 
 ## Testnet deployment
 
-Reference run of 21 Dec 2026 (`npm run demo -- --publish`). Everything is in [`deployments/testnet.json`](deployments/testnet.json). Storage TTLs were extended to about 60 days with `scripts/extend.cjs`.
+Reference run of 22 Dec 2026 (`npm run demo -- --publish`). Everything is in [`deployments/testnet.json`](deployments/testnet.json). Storage TTLs were extended to about 60 days with `scripts/extend.cjs`.
 
 **Contract code** (the same bytes as [`deployments/wasm/`](deployments/wasm); `stellar contract build` reproduces them)
 
 | WASM | sha256 / hash on chain |
 |---|---|
-| badge | `dd1b17b0f3f6b4b25e2a4f2d72e1d6856d7f65fc39e58d55e9c25c92a41cca0c` |
-| team account | `6dc571a018f27aac543bab0c0e850705ce5daf5f4aeafd036c03968f77b18325` |
+| badge | `5fa4bf31d1a4724b2cde6f967f22b184c3885f8cdaeeacb20c72a716e7ee2839` |
+| team account | `2a0218b2f41251ee16cab0e3fbacb3aa1112107776ef8047bd7688eae1febd0f` |
 
 **Contracts**
 
 | Contract | ID |
 |---|---|
-| Badge: Alice (finance) | [`CDUVRBLEQMH25D353ITTXIBTP7AMG6GQXIPQYNXHNIURC323PYRRLO5F`](https://stellar.expert/explorer/testnet/contract/CDUVRBLEQMH25D353ITTXIBTP7AMG6GQXIPQYNXHNIURC323PYRRLO5F) |
-| Badge: Bob (engineering) | [`CBE6NPF3NFFHT2FPDB4SDMZUKKRWYQJISID5NK7C66O6KJXY6DAK25XP`](https://stellar.expert/explorer/testnet/contract/CBE6NPF3NFFHT2FPDB4SDMZUKKRWYQJISID5NK7C66O6KJXY6DAK25XP) |
-| Badge: Carol (CEO) | [`CAAXRC5C6MLCPG2FARTJKMMK5DM37W7F77Q4J6RD77CI7IZNVUJFUUV6`](https://stellar.expert/explorer/testnet/contract/CAAXRC5C6MLCPG2FARTJKMMK5DM37W7F77Q4J6RD77CI7IZNVUJFUUV6) |
-| Badge: Dave (ops) | [`CCML3ZNPMTHKENEQQ227T77WPFKLNJHL4AJTWMQAQFX74RV6XLQBUFGD`](https://stellar.expert/explorer/testnet/contract/CCML3ZNPMTHKENEQQ227T77WPFKLNJHL4AJTWMQAQFX74RV6XLQBUFGD) |
-| Admin account (org root, 2 of 3) | [`CDU2MD7FCDE7OVVJ3HA7WKOOC3FMUSW2MRPWYPAJIVEF46UMTY3ZNQZI`](https://stellar.expert/explorer/testnet/contract/CDU2MD7FCDE7OVVJ3HA7WKOOC3FMUSW2MRPWYPAJIVEF46UMTY3ZNQZI) |
-| Ops account (1 up to 100 XLM/day, else 2) | [`CCU5FUHZ6GDB65L4BRVNZWLTRNZET6M4ZZFPRAXEAXBLTIVX4NDW23UT`](https://stellar.expert/explorer/testnet/contract/CCU5FUHZ6GDB65L4BRVNZWLTRNZET6M4ZZFPRAXEAXBLTIVX4NDW23UT) |
-| Payroll account (1 up to 100 XLM/day, else 2) | [`CDH2CPKOQLQKXNRF6H2FRN4KZBSD5YMSDB627RLTGN5GBCT4Y3PA32UY`](https://stellar.expert/explorer/testnet/contract/CDH2CPKOQLQKXNRF6H2FRN4KZBSD5YMSDB627RLTGN5GBCT4Y3PA32UY) |
+| Badge: Alice (finance) | [`CAVD2UICPNMWXCUTAD72YKUGW24VLDSBDUDBCKR3X2Z6542SRAVPRWW3`](https://stellar.expert/explorer/testnet/contract/CAVD2UICPNMWXCUTAD72YKUGW24VLDSBDUDBCKR3X2Z6542SRAVPRWW3) |
+| Badge: Bob (engineering) | [`CB7A5B7CWOYPUP3Y2FIMURSBUIADKOHMMD6IRRFLJ6XWSFC4ABV2TPWA`](https://stellar.expert/explorer/testnet/contract/CB7A5B7CWOYPUP3Y2FIMURSBUIADKOHMMD6IRRFLJ6XWSFC4ABV2TPWA) |
+| Badge: Carol (CEO) | [`CBUIOS7HXJNTABDG4DMB4F3HLGTU52URRRG7RQ2EPY5VKS3WIWEDDTZZ`](https://stellar.expert/explorer/testnet/contract/CBUIOS7HXJNTABDG4DMB4F3HLGTU52URRRG7RQ2EPY5VKS3WIWEDDTZZ) |
+| Badge: Dave (ops) | [`CBTLD3Y3CUJEDSNY6LMYOGVDTKOKLX3UZXIYBP3BUPH3FB5Q2SUEIISD`](https://stellar.expert/explorer/testnet/contract/CBTLD3Y3CUJEDSNY6LMYOGVDTKOKLX3UZXIYBP3BUPH3FB5Q2SUEIISD) |
+| Admin account (org root, 2 of 3) | [`CBGTMTI7ERGNBP5IRZPX3B6RVXMF5S2M57GYSHC3VUCOWWDAR63OK7RY`](https://stellar.expert/explorer/testnet/contract/CBGTMTI7ERGNBP5IRZPX3B6RVXMF5S2M57GYSHC3VUCOWWDAR63OK7RY) |
+| Ops account (1 up to 100 XLM/day, else 2) | [`CCR262GCC3QFS54NHVQWWMXPTNMYKZKWP5S2JLF3WS2ONFT52ANE7T6U`](https://stellar.expert/explorer/testnet/contract/CCR262GCC3QFS54NHVQWWMXPTNMYKZKWP5S2JLF3WS2ONFT52ANE7T6U) |
+| Payroll account (1 up to 100 XLM/day, else 2) | [`CCCX7D5Q2BZF6PPFDSXMTICFRAHUDYAOG5ZGIPV5XI7IPOUHSJ6N4742`](https://stellar.expert/explorer/testnet/contract/CCCX7D5Q2BZF6PPFDSXMTICFRAHUDYAOG5ZGIPV5XI7IPOUHSJ6N4742) |
 
-**Lifecycle.** Ten transactions, plus four refusals. A refusal means the Testnet RPC ran the account's and badges' checks and returned that contract error, so no transaction was sent.
+**Lifecycle.** Thirteen transactions, plus six refusals. A refusal means the Testnet RPC ran the account's and badges' checks and returned that contract error, so no transaction was sent.
 
 | # | Step | Approved by | Result |
 |---|---|---|---|
-| 1 | Dave pays a 25 XLM bill from Ops on his own | Dave | [6c3ecc2313…](https://stellar.expert/explorer/testnet/tx/6c3ecc23135275f6c241f56c48fc6b1c276df3043356342c0e7f0abdca66a911) |
-| 2 | Dave tries 150 XLM from Ops on his own (over the 100 XLM daily limit) | Dave | refused: `NotEnoughSigners` |
-| 3 | Dave pays 20 XLM from Payroll with the same badge | Dave | [7d8c67a754…](https://stellar.expert/explorer/testnet/tx/7d8c67a75445f466ca1b12a519e2674156280d4b0968586a0bd6f440b7297f26) |
-| 4 | Bob loses his phone: Alice and Carol move Bob's badge to his new key | Alice + Carol | [38ac9ce2e0…](https://stellar.expert/explorer/testnet/tx/38ac9ce2e0428d87c021cc6494be410ec198bf70ba2c3706053ab5efdd21c04b) |
-| 5 | Bob's old key tries to pay from Ops | Bob (old key) | refused: `WrongKey` |
-| 6 | Bob's new key pays 10 XLM from Ops, no change to Ops needed | Bob (new key) | [10cd10122f…](https://stellar.expert/explorer/testnet/tx/10cd10122fcb819d182ae8b6895630798d670ed0b026e501fe489c0837b15c78) |
-| 7 | Bob (new key) and Dave approve the 150 XLM payment from Ops together | Bob + Dave | [5850ca50fc…](https://stellar.expert/explorer/testnet/tx/5850ca50fc6165cfa91f0518a53e34eb8658ff3973eb4f6404778d72afd9b751) |
-| 8 | Alice gets a new phone and rotates her own key | Alice | [2bc0815557…](https://stellar.expert/explorer/testnet/tx/2bc0815557e161a2960c43f713ee7bf438e0694506a578ac83d7ce10b06b041c) |
-| 9 | Dave leaves: Alice and Carol revoke Dave's badge in one transaction | Alice + Carol | [966ac28c9c…](https://stellar.expert/explorer/testnet/tx/966ac28c9c28e11358aade8f0ad6b395adbcca9e9d49615ca57113924288edd8) |
-| 10 | Dave's key tries to pay from Ops | Dave | refused: `Revoked` |
-| 11 | Dave's key tries to pay from Payroll | Dave | refused: `Revoked` |
-| 12 | Admins put Carol on Payroll in place of Dave | Alice + Bob | [4f55c185ed…](https://stellar.expert/explorer/testnet/tx/4f55c185ed1736ff7545984e1c26f9a643786884619a37d317c47616a75b637e) |
-| 13 | Admins take Dave off Payroll | Alice + Bob | [5c88a782a7…](https://stellar.expert/explorer/testnet/tx/5c88a782a7b7e6bf0ecbce23e524d564fe99daca384db47daadcae4dc397e23b) |
-| 14 | Alice and Carol pay a 150 XLM invoice from Payroll | Alice + Carol | [653ff2b11b…](https://stellar.expert/explorer/testnet/tx/653ff2b11bd3f31b6d7106957107d0a395271a7e2976279ba98907d7c91543bb) |
+| 1 | Dave pays a 25 XLM bill from Ops on his own | Dave | [d0174bad60…](https://stellar.expert/explorer/testnet/tx/d0174bad60ff3dd1d24b2ef230816fea9fafa6387c947333e1bcee40e5a19dda) |
+| 2 | Dave tries to pay 150 XLM on his own, over the 100 XLM daily limit | Dave | refused: `NotEnoughSigners` |
+| 3 | Dave pays 20 XLM from Payroll with the same badge | Dave | [cbe353bfe7…](https://stellar.expert/explorer/testnet/tx/cbe353bfe731170e046d8607403156d67f27e76de1b9d62bb8d7cd03ae66959a) |
+| 4 | Two admins start moving Bob's badge to a new phone | Alice + Carol | [af0eeef973…](https://stellar.expert/explorer/testnet/tx/af0eeef9730ee5d592789e8b8e440cbfe107ddb83afd722a60396ba2d9de6936) |
+| 5 | Whoever has Bob's lost phone tries to pay from Ops | Bob's lost phone | refused: `RecoveryPending` |
+| 6 | Someone tries to finish the recovery before the notice is over | anyone | refused: `TooEarly` |
+| 7 | Meanwhile Alice gets a new phone and moves her own badge to it | Alice | [692c09cbb8…](https://stellar.expert/explorer/testnet/tx/692c09cbb8fa051ee459c9a834c69d76bc2fd5553be2c266a19c371831bd1973) |
+| 8 | The notice is over: Bob's badge moves to his new phone | anyone | [3fb632fd05…](https://stellar.expert/explorer/testnet/tx/3fb632fd05dffa7fb56bf24b8388fc6c0a2aca6f0e7dc7b854002eb86fc7f910) |
+| 9 | Bob's lost phone tries again | Bob's lost phone | refused: `WrongKey` |
+| 10 | Bob's new phone pays 10 XLM from Ops, which nobody edited | Bob | [27c8b5740d…](https://stellar.expert/explorer/testnet/tx/27c8b5740d995247501389da8e761af18a7d9e7f8608c3cd5c2e45efb1174006) |
+| 11 | Bob and Dave approve the 150 XLM payment together | Bob + Dave | [f465942c62…](https://stellar.expert/explorer/testnet/tx/f465942c623dcfc84813a0d743eed70d242b6842e6e2d7cad8501d57bf53ed20) |
+| 12 | Alice and Bob start moving Carol's badge without asking her | Alice + Bob | [769f4b4145…](https://stellar.expert/explorer/testnet/tx/769f4b4145d97cccc7e4728aa92482eeaf462f506cbe49649048b86f9dff6dba) |
+| 13 | Carol sees the notice and refuses, with the phone she still has | Carol | [506f9a5e8c…](https://stellar.expert/explorer/testnet/tx/506f9a5e8c94b36ab876174a82025b65f1f4d380b48114691861b5c4a1fb5350) |
+| 14 | Two admins revoke Dave's badge, once | Alice + Carol | [d381060d7a…](https://stellar.expert/explorer/testnet/tx/d381060d7a3e99031d418abd3a8ac86244c434c08b6f0164c08d887fd33f554e) |
+| 15 | Dave tries to pay from Ops | Dave | refused: `Revoked` |
+| 16 | Dave tries to pay from Payroll | Dave | refused: `Revoked` |
+| 17 | The admins put Carol on Payroll in his place | Alice + Bob | [f2c82fe2db…](https://stellar.expert/explorer/testnet/tx/f2c82fe2db3f452627a0312dd97f407fe8d7551067ea7faa3ecb57f50b61493c) |
+| 18 | The admins take Dave off Payroll | Alice + Bob | [3dacbfd238…](https://stellar.expert/explorer/testnet/tx/3dacbfd23861304f6a0a0d75ca8e21c8b2d8d3b9b4438c60f01945fdc4653bf0) |
+| 19 | Alice and Carol pay a 150 XLM invoice from Payroll | Alice + Carol | [d664a0af49…](https://stellar.expert/explorer/testnet/tx/d664a0af4970f2a90777e97dc2458dc1ea4d72ff91d254b38b0af96f6dd5d7e1) |
 
-In steps 12 and 13, "Alice" is Alice's new key from step 8, and "Bob" is Bob's recovered key from step 4. No account was edited for either change.
+From step 9 on, "Alice" and "Bob" are the new phones from steps 7 and 8. No account was edited for either change. The notice period is 30 seconds in this run, so the demo can wait for it; a real org would use a day or more.
 
 <details>
 <summary>Setup transactions</summary>
 
 | Step | Transaction |
 |---|---|
-| Create people and vendor accounts | [ebf21c621a…](https://stellar.expert/explorer/testnet/tx/ebf21c621ac219aed2a932c4c15ef60c9ba12e4f0aed30f8386b51e05848ef2e) |
-| Upload badge WASM | [17f1ed7067…](https://stellar.expert/explorer/testnet/tx/17f1ed7067e7bafb7bbf55ce8e6c4d9a2b7ee35efb781a187274e321846fcf6b) |
-| Upload team account WASM | [ab2f2fed49…](https://stellar.expert/explorer/testnet/tx/ab2f2fed49d00c222a64cc6e29b5303a12f053c7943daa0baf83469e508932cf) |
-| Deploy Alice's badge | [0c913bda0b…](https://stellar.expert/explorer/testnet/tx/0c913bda0b73cbf4f4a1bdf33cd3335ec5a8fa37fe6afadc158a4b827cc97ca1) |
-| Deploy Bob's badge | [62394b6a5f…](https://stellar.expert/explorer/testnet/tx/62394b6a5fbb23d8f79915785963a3769414c7706159a149ba9efddf53522f64) |
-| Deploy Carol's badge | [8e2f6c1911…](https://stellar.expert/explorer/testnet/tx/8e2f6c1911ff306554d364b249294d802d6cdf9c33716cee4ea2d5b2ef54ed09) |
-| Deploy Dave's badge | [343e560774…](https://stellar.expert/explorer/testnet/tx/343e560774167cde5143bd8637fcf426ab3d5b25d69a5d8f6aa693f8f0eb53c9) |
-| Deploy admin account | [3b9548a103…](https://stellar.expert/explorer/testnet/tx/3b9548a1031e37738d1b5e98838c0f7e02770c0a5a631bb6bcdeef4a82834a66) |
-| Deploy ops account | [a90fcc7ccb…](https://stellar.expert/explorer/testnet/tx/a90fcc7ccbab2163cef1fb462d27453cf12509409ee77843452768b893dbbd19) |
-| Deploy payroll account | [527e9de991…](https://stellar.expert/explorer/testnet/tx/527e9de991301c7d0e166faf13ad87e142c3c975afe7105cb5d47039ad3b78f9) |
-| Fund ops (600 XLM) | [bcc2f18c6e…](https://stellar.expert/explorer/testnet/tx/bcc2f18c6e237e6cb72213adb71a0b7a65340da8a8ce74b3189b2f598d7ba254) |
-| Fund payroll (400 XLM) | [66dcd021e9…](https://stellar.expert/explorer/testnet/tx/66dcd021e97009faaee8f1398792e43aefb4a2595634ba6492d164082a07c69c) |
-| Extend TTLs to ~60 days | [c457406dd4…](https://stellar.expert/explorer/testnet/tx/c457406dd431cf67e7a6d07b9e37d3a15157015d67b79c76fc020d6145143fbc) |
+| Create people and vendor accounts | [bd0d468147…](https://stellar.expert/explorer/testnet/tx/bd0d468147f451010fca5d96ef0df6e7961aed51ef126b04fd7a7f7f01814817) |
+| Upload badge WASM | [dc7959aad1…](https://stellar.expert/explorer/testnet/tx/dc7959aad1e25e9fcf2f0aa741d4410955ecfa75a4c0845b843bb3a6291c4b19) |
+| Upload team account WASM | [184b0da50c…](https://stellar.expert/explorer/testnet/tx/184b0da50cf576f5ce9b99afc4e3bdbaa29e37ce1ced49f2b2caf22862b105fc) |
+| Deploy Alice's badge | [644ec078cd…](https://stellar.expert/explorer/testnet/tx/644ec078cddb1019843cfa6944c03fcfdeb2f39490e019e49e0548c47d33dc27) |
+| Deploy Bob's badge | [6603751615…](https://stellar.expert/explorer/testnet/tx/6603751615793747d7e615f850091d8a3f9f445395692fd2ce6d9aeebc927dd1) |
+| Deploy Carol's badge | [874a70e759…](https://stellar.expert/explorer/testnet/tx/874a70e75918ae48908a5cad311c578ebf296113d4f8d317a0d27809aa9d8f48) |
+| Deploy Dave's badge | [90e1eacb76…](https://stellar.expert/explorer/testnet/tx/90e1eacb76acf7edc040ea1c61b162f8d4050e823d7101e71fd2a208c56e7129) |
+| Deploy payroll account | [6ddbc1bd24…](https://stellar.expert/explorer/testnet/tx/6ddbc1bd247a9d20962ed01b55e678a3b8bdc705d3eb7fcc5093d352e6f7b25c) |
+| Deploy admin account | [e52a3ef95e…](https://stellar.expert/explorer/testnet/tx/e52a3ef95ebc52fa1e987f9ac76d407f4adce0189128f3a86b806521249b41b8) |
+| Deploy ops account | [ec32281d57…](https://stellar.expert/explorer/testnet/tx/ec32281d5766a7e3b38558b2481d26fbe6fe9c66077c1adc9ec8b6a786ebd6d5) |
+| Fund ops (600 XLM) | [0c6e1ff8ac…](https://stellar.expert/explorer/testnet/tx/0c6e1ff8ac2d6dab29a18a1e99b29d3b1b064742f726c1b7a7fd73f27203ea50) |
+| Fund payroll (400 XLM) | [8812aed2b9…](https://stellar.expert/explorer/testnet/tx/8812aed2b97c3239b0e456daa7fd7ad21c8eb893ccd6b8beb273eb5f5c1b9981) |
+| Extend TTLs to ~60 days | [6ca0e3c0ce…](https://stellar.expert/explorer/testnet/tx/6ca0e3c0ceaf9c4a7d792cbe448a55ac63271c4105deb07652ad5bbf3975c9bd) |
 
 </details>
 
 ## How to run
 
-Needs Node.js 22.12 or newer (the Stellar JS SDK requires it). Nothing else: the demo uploads the WASMs committed in `deployments/wasm`, funds new keys from Friendbot and runs on Testnet.
+Needs Node.js 22.12 or newer (the Stellar JS SDK requires it). Nothing else: the demo uses the WASMs committed in `deployments/wasm` (and uploads them if Testnet doesn't have them), funds new keys from Friendbot and runs on Testnet.
 
 ```bash
 git clone https://github.com/Square-4/lanyard && cd lanyard
@@ -181,7 +206,7 @@ npm ci
 npm run demo
 ```
 
-`npm run demo` deploys a fresh org (four badges, three accounts) and runs the 14 steps above with new keys. It prints each step's transaction link or refusal reason and exits non-zero if anything differs from what's expected. It takes a few minutes, mostly waiting for ledgers. Your run is saved to `deployments/last-run.json`, and its keys to `.secrets/` (gitignored).
+`npm run demo` deploys a fresh org (four badges, three accounts) and runs the 19 steps above with new keys. It prints each step's transaction link or refusal reason and exits non-zero if anything differs from what's expected. It takes two to three minutes, mostly waiting for ledgers. Your run is saved to `deployments/last-run.json`, and its keys to `.secrets/` (gitignored).
 
 Then look at your org:
 
@@ -203,32 +228,37 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the following on every push:
 - format check, contract build, tests and clippy
-- the CLI and web typecheck, and the web build
+- the SDK, CLI and web typecheck, and the web build
 
 **TTL upkeep.** `node scripts/keys.cjs` shows how long each ledger entry of the reference deployment lives. `node scripts/extend.cjs` extends them, which needs the reference run's keys in `.secrets/`.
 
 ## Layout
 
 ```
-contracts/badge          one per person: key, org, revoke; __check_auth delegates to the key
+contracts/badge          one per person: key, org, recovery, revoke; __check_auth delegates to the key
 contracts/team-account   holds funds: member badges, two quorums, daily limits; tests in src/test.rs
-cli/src/stellar.ts       building and signing nested CAP-71 auth entries, simulate → sign → re-simulate → send
-cli/src/demo.ts          the 14-step lifecycle on Testnet
-cli/src/status.ts        reads an org from Testnet
-web/                     the read-only page (React + Vite), served by GitHub Pages
+sdk/src/stellar.ts       building and signing nested CAP-71 auth entries, simulate → sign → re-simulate → send
+sdk/src/org.ts           create an org and use it: pay, rotate, recover, refuse, revoke, change members
+sdk/src/state.ts         read a whole org from the ledger in one RPC call
+cli/                     `npm run demo` (the 19 steps) and `npm run status`, on top of the SDK
+web/                     the page (React + Vite, on GitHub Pages), on top of the same SDK
 deployments/             testnet.json (reference run) and the deployed WASMs
 scripts/                 copy-wasm, TTL keys and extend
 ```
 
 ## Limits (honest notes)
 
-- **The org's admins are the root of trust.** Two of three admins can recover any badge to a key they choose. That's what makes lost-phone recovery work, and it also means admins can take over a badge. There is no delay or notice period yet. A production version should add a timelock on `recover`, so the badge owner can object, and emit a warning event when one starts.
+- **The org's admins are still the root of trust.** The notice period lets a person veto a quiet takeover of their badge. But two admins can always revoke a badge, issue a new one and list that instead. That is visible on chain, and it is what makes offboarding work.
+- **Lost key: recover. Stolen key: revoke.** The veto belongs to whoever holds the current key, and the contract can't tell a thief from the owner. A thief who acts can cancel the recovery and end the pause. A revoke can't be cancelled.
+- **Someone has to notice.** The veto only helps if the person hears about the recovery. The badge emits `RecoveryStarted` for that, but this repo has no notifier. A notice period of 0 is allowed and means no veto.
+- **Check a badge before adding it.** Anyone can deploy a genuine badge that names your org, with a key of their own. It has no power until two admins list it, so they should compare its key first (`info`).
+- **The badge code is fixed per account.** There is no upgrade path: a new badge version means new accounts. In exchange, nobody can swap the code under a member.
 - **Daily limits are per UTC calendar day** of the ledger time, not a rolling 24 hours. Someone with one badge can spend up to twice the limit across midnight.
 - **Only `transfer` counts as everyday spending**, and only on tokens the org gave a limit. Everything else (`approve`, allowances, any other call) needs the large quorum. A `transfer` made inside another contract's call, such as a swap, counts against the limit like any other.
 - **A revoked badge stays listed** on accounts until the org removes it, though it's refused everywhere at once. Add the replacement first, then remove the revoked badge.
 - **The org can still lose its quorum, like any multisig.** Revoking happens on the badge, which doesn't know which accounts list it. If the admins revoke one of three admins and then a second loses their phone, no quorum is left to recover anyone. Add a replacement admin *before* revoking one. An admin also can't vote on a change to their own badge (the host won't re-enter a running contract), so the other admins must approve it.
 - **"One person" means one key.** Two badges with the same key count once, but one person holding two badges with two different keys counts twice. The org decides who gets a badge, just as it decides who gets a login.
-- **No wallet UI.** People sign through the CLI with plain Stellar keys. The web page only reads. A badge's key can be any contract account (for example a passkey wallet), but this repo only demonstrates G-account keys.
+- **No wallet integration.** The browser demo and the CLI sign with throwaway keys they make themselves, and one tab plays all four people. In a real org each person signs on their own device; CAP-71 entries can be passed around for that, but this repo doesn't include that hand-over. A badge's key can be any contract account (for example a passkey wallet), but this repo only demonstrates G-account keys.
 - **In the unit tests, a stand-in contract plays each person's key**: it always approves, so the tests check Lanyard's own rules, not signatures. The Testnet run uses real ed25519 signatures through the whole account → badge → key chain.
 - At most 16 members per account. Amounts are in the token's smallest unit, and the demo uses XLM through its Stellar Asset Contract.
 - Testnet only and **unaudited**. Don't hold real funds with it.

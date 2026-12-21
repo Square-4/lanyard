@@ -9,6 +9,7 @@
 //! - admin account: Alice, Bob, Carol; 2 of 3 for everything. It is the `org`
 //!   of every badge and every account (its own included), so it alone can
 //!   recover or revoke a badge and change who is on an account.
+//! - every badge has a one-day recovery notice period (`DELAY`).
 //! - ops account:     Bob, Dave;   1 badge up to 100/day of `xlm`, else 2.
 //! - payroll account: Alice, Dave; 1 badge up to 100/day of `xlm`, else 2.
 extern crate std;
@@ -18,7 +19,7 @@ use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
     contract, contracterror, contractimpl,
     crypto::Hash,
-    testutils::{Address as _, Ledger},
+    testutils::{storage::Instance as _, Address as _, Events, Ledger},
     token::{StellarAssetClient, TokenClient},
     vec,
     xdr::{
@@ -27,7 +28,7 @@ use soroban_sdk::{
         SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation,
         SorobanCredentials, SorobanDelegateSignature, StringM, VecM,
     },
-    Address, Env, IntoVal, String, TryFromVal, Val, Vec,
+    Address, BytesN, Env, Event, IntoVal, String, TryFromVal, Val, Vec,
 };
 use std::cell::Cell;
 
@@ -40,7 +41,12 @@ use badge::Client as BadgeClient;
 mod badge_error {
     pub const REVOKED: u32 = 101;
     pub const WRONG_KEY: u32 = 103;
+    pub const RECOVERY_PENDING: u32 = 105;
 }
+use badge::BadgeError;
+
+/// Every badge's recovery notice period in these tests: one day.
+const DELAY: u64 = 86_400;
 
 /// Stands in for a person's key (a G account or a passkey wallet on Testnet)
 /// and approves whatever it is asked. The tests are about *which* key each
@@ -66,6 +72,54 @@ impl CustomAccountInterface for TestKey {
         _ctx: Vec<Context>,
     ) -> Result<(), TestKeyError> {
         Ok(())
+    }
+}
+
+/// A contract that passes itself off as a badge of any org: it answers `info`
+/// like one, and approves everything without asking any key.
+#[contract]
+pub struct Lookalike;
+
+#[contractimpl]
+impl Lookalike {
+    pub fn __constructor(env: Env, org: Address, key: Address) {
+        env.storage().instance().set(&0u32, &(org, key));
+    }
+    pub fn info(env: Env) -> crate::BadgeInfo {
+        let (org, key) = env.storage().instance().get(&0u32).unwrap();
+        crate::BadgeInfo {
+            org,
+            key,
+            label: String::from_str(&env, "Dave (ops)"),
+            revoked: false,
+            key_version: 1,
+        }
+    }
+}
+
+#[contractimpl]
+impl CustomAccountInterface for Lookalike {
+    type Signature = ();
+    type Error = TestKeyError;
+    fn __check_auth(
+        _env: Env,
+        _payload: Hash<32>,
+        _sig: (),
+        _ctx: Vec<Context>,
+    ) -> Result<(), TestKeyError> {
+        Ok(())
+    }
+}
+
+/// Any contract that asks a badge to approve more than a `cancel_recovery`.
+#[contract]
+pub struct Bundler;
+
+#[contractimpl]
+impl Bundler {
+    pub fn cancel_and_more(env: Env, badge: Address, ready_at: u64) {
+        badge.require_auth();
+        BadgeClient::new(&env, &badge).cancel_recovery(&ready_at);
     }
 }
 
@@ -109,7 +163,12 @@ fn setup() -> Org {
         let key = env.register(TestKey, ());
         let badge = env.register(
             badge::WASM,
-            (admin.clone(), key.clone(), String::from_str(&env, name)),
+            (
+                admin.clone(),
+                key.clone(),
+                String::from_str(&env, name),
+                DELAY,
+            ),
         );
         Person { badge, key }
     };
@@ -120,12 +179,14 @@ fn setup() -> Org {
         person("Dave"),
     );
 
+    let code = env.deployer().upload_contract_wasm(badge::WASM);
     let no_limits: Vec<(Address, i128)> = Vec::new(&env);
     env.register_at(
         &admin,
         TeamAccount,
         (
             admin.clone(),
+            code.clone(),
             vec![
                 &env,
                 alice.badge.clone(),
@@ -141,6 +202,7 @@ fn setup() -> Org {
         TeamAccount,
         (
             admin.clone(),
+            code.clone(),
             vec![&env, bob.badge.clone(), dave.badge.clone()],
             1u32,
             2u32,
@@ -151,6 +213,7 @@ fn setup() -> Org {
         TeamAccount,
         (
             admin.clone(),
+            code,
             vec![&env, alice.badge.clone(), dave.badge.clone()],
             1u32,
             2u32,
@@ -326,15 +389,50 @@ impl Org {
         BadgeClient::new(&self.env, badge).try_revoke().is_ok()
     }
 
-    fn recover(&self, badge: &Address, new_key: &Address, admins: &[&Person]) -> bool {
-        let inv = self.call(badge, "recover", (new_key.clone(),).into_val(&self.env));
+    /// The org starts moving `badge` to `new_key` (admins' quorum + new key).
+    fn start_recovery(&self, badge: &Address, new_key: &Address, admins: &[&Person]) -> bool {
+        let inv = self.call(
+            badge,
+            "start_recovery",
+            (new_key.clone(),).into_val(&self.env),
+        );
         self.env.set_auths(&[
             self.signed_by(&self.admin, admins, inv.clone()),
             self.key_entry(new_key, inv),
         ]);
         BadgeClient::new(&self.env, badge)
-            .try_recover(new_key)
+            .try_start_recovery(new_key)
             .is_ok()
+    }
+
+    fn wait(&self, secs: u64) {
+        self.env.ledger().with_mut(|l| l.timestamp += secs);
+    }
+
+    /// Start a recovery, sit out the notice period, finish it.
+    fn recover(&self, badge: &Address, new_key: &Address, admins: &[&Person]) -> bool {
+        if !self.start_recovery(badge, new_key, admins) {
+            return false;
+        }
+        self.wait(DELAY);
+        BadgeClient::new(&self.env, badge)
+            .try_finish_recovery()
+            .is_ok()
+    }
+
+    /// The person objects to a recovery, signing with `signing_key`.
+    fn cancel_recovery(&self, p: &Person, signing_key: &Address) -> bool {
+        let badge = BadgeClient::new(&self.env, &p.badge);
+        let ready_at = badge.pending_recovery().unwrap().ready_at;
+        let inv = self.call(&p.badge, "cancel_recovery", (ready_at,).into_val(&self.env));
+        self.env
+            .set_auths(&[self.badge_entry(&p.badge, signing_key, inv)]);
+        badge.try_cancel_recovery(&ready_at).is_ok()
+    }
+
+    /// The hash of the badge code every account here accepts.
+    fn badge_code(&self) -> BytesN<32> {
+        TeamAccountClient::new(&self.env, &self.ops).badge_wasm()
     }
 
     fn rotate(&self, p: &Person, signing_key: &Address, new_key: &Address) -> bool {
@@ -356,7 +454,12 @@ impl Org {
     fn new_badge(&self, org: &Address, key: &Address, name: &str) -> Address {
         self.env.register(
             badge::WASM,
-            (org.clone(), key.clone(), String::from_str(&self.env, name)),
+            (
+                org.clone(),
+                key.clone(),
+                String::from_str(&self.env, name),
+                DELAY,
+            ),
         )
     }
 
@@ -429,6 +532,25 @@ fn over_the_daily_limit_needs_the_large_quorum() {
     assert_eq!(ops.spent_today(&o.xlm), 0);
     assert!(o.pay(&o.ops, &[&o.dave], 100));
     assert_eq!(ops.spent_today(&o.xlm), 100);
+}
+
+#[test]
+fn every_approval_leaves_a_record_of_who_approved() {
+    let o = setup();
+    let approved = |o: &Org, everyday: bool, people: &[&Person]| {
+        let mut badges: std::vec::Vec<Address> = people.iter().map(|p| p.badge.clone()).collect();
+        badges.sort();
+        let e = crate::Approved {
+            everyday,
+            badges: Vec::from_iter(&o.env, badges),
+        };
+        let all = o.env.events().all().filter_by_contract(&o.ops);
+        assert_eq!(all, std::vec![e.to_xdr(&o.env, &o.ops)]);
+    };
+    assert!(o.pay(&o.ops, &[&o.dave], 40));
+    approved(&o, true, &[&o.dave]);
+    assert!(o.pay(&o.ops, &[&o.dave, &o.bob], 150));
+    approved(&o, false, &[&o.dave, &o.bob]);
 }
 
 #[test]
@@ -703,7 +825,7 @@ fn constructor_rejects_unusable_policies() {
     let none: Vec<(Address, i128)> = Vec::new(env);
     let bad = |m: Vec<Address>, t: u32, l: u32, lim: Vec<(Address, i128)>| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            env.register(TeamAccount, (o.admin.clone(), m, t, l, lim));
+            env.register(TeamAccount, (o.admin.clone(), o.badge_code(), m, t, l, lim));
         }))
         .is_err()
     };
@@ -722,9 +844,23 @@ fn constructor_rejects_unusable_policies() {
     let not_a_badge = Address::generate(env);
     assert!(bad(vec![env, a.clone(), not_a_badge], 1, 1, none.clone())); // not a badge at all
 
+    // Two badges, but only one approval between them: 2-of-2 could never pass.
+    let a2 = o.new_badge(&o.admin, &o.alice.key, "Alice (second role)");
+    assert!(bad(vec![env, a.clone(), a2], 2, 2, none.clone())); // same key
+    assert!(o.revoke(&o.dave.badge, &[&o.alice, &o.bob]));
+    let dave = o.dave.badge.clone();
+    assert!(bad(vec![env, a.clone(), dave], 2, 2, none.clone())); // one revoked
+
     let id = env.register(
         TeamAccount,
-        (o.admin.clone(), vec![env, a, b], 1u32, 2u32, none),
+        (
+            o.admin.clone(),
+            o.badge_code(),
+            vec![env, a, b],
+            1u32,
+            2u32,
+            none,
+        ),
     );
     let c = TeamAccountClient::new(env, &id);
     assert_eq!(
@@ -792,7 +928,7 @@ fn members_must_be_badges_of_this_org() {
         ops.try_add_member(&foreign),
         Err(Ok(AccountError::WrongOrg))
     );
-    // A bare key is not a badge either.
+    // A bare key is not a badge at all.
     let key = o.new_key();
     o.by_admins(
         &o.ops,
@@ -800,7 +936,40 @@ fn members_must_be_badges_of_this_org() {
         (key.clone(),).into_val(&o.env),
         &[&o.alice, &o.bob],
     );
-    assert!(ops.try_add_member(&key).is_err());
+    assert_eq!(ops.try_add_member(&key), Err(Ok(AccountError::NotABadge)));
+    assert_eq!(ops.members().len(), 2);
+}
+
+#[test]
+fn a_contract_posing_as_a_badge_is_never_a_member() {
+    let o = setup();
+    let ops = TeamAccountClient::new(&o.env, &o.ops);
+    // It names the right org and a plausible key, and would approve anything.
+    let fake = o.env.register(Lookalike, (o.admin.clone(), o.new_key()));
+    o.by_admins(
+        &o.ops,
+        "add_member",
+        (fake.clone(),).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    assert_eq!(ops.try_add_member(&fake), Err(Ok(AccountError::NotABadge)));
+
+    // Even one that was already listed (its code swapped afterwards) has no
+    // vote, and does not stop the org from removing it.
+    o.env.as_contract(&o.ops, || {
+        let mut m = crate::members(&o.env);
+        m.push_back(fake.clone());
+        o.env.storage().instance().set(&crate::DataKey::Members, &m);
+    });
+    assert!(!o.pay_with(&o.ops, &[(fake.clone(), o.new_key())], &o.xlm, 10));
+    assert!(o.refused_with(AccountError::NotABadge as u32));
+    o.by_admins(
+        &o.ops,
+        "remove_member",
+        (fake.clone(),).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    ops.remove_member(&fake);
     assert_eq!(ops.members().len(), 2);
 }
 
@@ -924,4 +1093,234 @@ fn an_admin_cannot_approve_changes_to_their_own_badge() {
     // Carol's badge is being revoked it cannot also vote. The other admins can.
     assert!(!o.revoke(&o.carol.badge, &[&o.alice, &o.carol]));
     assert!(o.revoke(&o.carol.badge, &[&o.alice, &o.bob]));
+}
+
+// ---------------------------------------------------------------- recovery notice period
+
+#[test]
+fn a_recovery_waits_out_the_notice_period() {
+    let o = setup();
+    let new = o.new_key();
+    let bob = BadgeClient::new(&o.env, &o.bob.badge);
+    assert!(o.start_recovery(&o.bob.badge, &new, &[&o.alice, &o.carol]));
+    assert_eq!(bob.pending_recovery().unwrap().ready_at, T0 + DELAY);
+
+    // A minute short of the notice period: too early, for anyone.
+    o.wait(DELAY - 60);
+    assert_eq!(bob.try_finish_recovery(), Err(Ok(BadgeError::TooEarly)));
+    o.wait(60);
+    assert_eq!(bob.finish_recovery(), 2);
+    assert_eq!(bob.info().key, new);
+    assert_eq!(bob.pending_recovery(), None);
+}
+
+#[test]
+fn a_badge_is_paused_while_its_recovery_runs() {
+    let o = setup();
+    // Bob's phone is stolen. As soon as the admins start the recovery, the
+    // thief's key stops working everywhere, a day before the key changes.
+    assert!(o.start_recovery(&o.bob.badge, &o.new_key(), &[&o.alice, &o.carol]));
+    assert!(!o.pay(&o.ops, &[&o.bob], 10));
+    assert!(o.refused_with(badge_error::RECOVERY_PENDING));
+    // Nor can the thief rotate the badge to a key of their own.
+    let thief = o.new_key();
+    assert!(!o.rotate(&o.bob, &o.bob.key, &thief));
+    assert!(o.refused_with(badge_error::RECOVERY_PENDING));
+    // A second recovery can't be stacked on the first.
+    assert!(!o.start_recovery(&o.bob.badge, &thief, &[&o.alice, &o.carol]));
+}
+
+#[test]
+fn the_person_can_refuse_a_takeover() {
+    let o = setup();
+    let carol = BadgeClient::new(&o.env, &o.carol.badge);
+    // Alice and Bob try to move Carol's badge to a key they control.
+    let theirs = o.new_key();
+    assert!(o.start_recovery(&o.carol.badge, &theirs, &[&o.alice, &o.bob]));
+    // Carol sees the RecoveryStarted event and objects with her current key.
+    assert!(o.cancel_recovery(&o.carol, &o.carol.key));
+    assert_eq!(carol.pending_recovery(), None);
+    o.wait(DELAY);
+    assert_eq!(carol.try_finish_recovery(), Err(Ok(BadgeError::NoRecovery)));
+    assert_eq!(carol.info().key, o.carol.key);
+    // Carol's badge works again at once: she and Alice revoke Dave.
+    let inv = o.call(&o.dave.badge, "revoke", Vec::new(&o.env));
+    o.env
+        .set_auths(&[o.signed_by(&o.admin, &[&o.alice, &o.carol], inv)]);
+    assert!(BadgeClient::new(&o.env, &o.dave.badge).try_revoke().is_ok());
+}
+
+#[test]
+fn only_the_current_key_can_refuse_a_recovery() {
+    let o = setup();
+    assert!(o.start_recovery(&o.carol.badge, &o.new_key(), &[&o.alice, &o.bob]));
+    let stranger = o.new_key();
+    assert!(!o.cancel_recovery(&o.carol, &stranger));
+    assert!(o.refused_with(badge_error::WRONG_KEY));
+}
+
+#[test]
+fn revoking_drops_a_recovery_under_way() {
+    let o = setup();
+    let dave = BadgeClient::new(&o.env, &o.dave.badge);
+    assert!(o.start_recovery(&o.dave.badge, &o.new_key(), &[&o.alice, &o.bob]));
+    assert!(o.revoke(&o.dave.badge, &[&o.alice, &o.bob]));
+    assert_eq!(dave.pending_recovery(), None);
+    o.wait(DELAY);
+    assert_eq!(dave.try_finish_recovery(), Err(Ok(BadgeError::Revoked)));
+}
+
+#[test]
+fn a_badge_refuses_a_notice_period_over_30_days() {
+    let o = setup();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        o.env.register(
+            badge::WASM,
+            (
+                o.admin.clone(),
+                o.new_key(),
+                String::from_str(&o.env, "Eve"),
+                30 * 86_400 + 1u64,
+            ),
+        );
+    }));
+    assert!(r.is_err());
+}
+
+#[test]
+fn a_recovery_needs_the_new_keys_signature() {
+    let o = setup();
+    let new = o.new_key();
+    // Both admins sign, the new key does not: nobody can point a badge at a
+    // key that was never shown to work.
+    o.by_admins(
+        &o.bob.badge,
+        "start_recovery",
+        (new.clone(),).into_val(&o.env),
+        &[&o.alice, &o.carol],
+    );
+    let bob = BadgeClient::new(&o.env, &o.bob.badge);
+    assert!(bob.try_start_recovery(&new).is_err());
+    assert_eq!(bob.pending_recovery(), None);
+}
+
+#[test]
+fn a_refusal_only_works_on_the_recovery_it_names() {
+    let o = setup();
+    let carol = BadgeClient::new(&o.env, &o.carol.badge);
+    let admins = [&o.alice, &o.bob];
+    assert!(o.start_recovery(&o.carol.badge, &o.new_key(), &admins));
+    let first = carol.pending_recovery().unwrap().ready_at;
+    // Carol signs a refusal that never reaches the network, then another one
+    // that does.
+    let refuse_first = o.call(&o.carol.badge, "cancel_recovery", (first,).into_val(&o.env));
+    let unused = o.badge_entry(&o.carol.badge, &o.carol.key, refuse_first);
+    assert!(o.cancel_recovery(&o.carol, &o.carol.key));
+
+    // Later Carol does lose the phone. The old signature can't stop that.
+    o.wait(60);
+    assert!(o.start_recovery(&o.carol.badge, &o.new_key(), &admins));
+    let second = carol.pending_recovery().unwrap().ready_at;
+    o.env.set_auths(core::slice::from_ref(&unused));
+    assert_eq!(
+        carol.try_cancel_recovery(&first),
+        Err(Ok(BadgeError::NoRecovery))
+    );
+    o.env.set_auths(&[unused]);
+    assert!(carol.try_cancel_recovery(&second).is_err());
+    assert!(carol.pending_recovery().is_some());
+}
+
+#[test]
+fn a_paused_badge_approves_a_refusal_and_nothing_with_it() {
+    let o = setup();
+    assert!(o.start_recovery(&o.carol.badge, &o.new_key(), &[&o.alice, &o.bob]));
+    let carol = BadgeClient::new(&o.env, &o.carol.badge);
+    let ready_at = carol.pending_recovery().unwrap().ready_at;
+
+    // One signed entry that covers another contract's call *and* the refusal.
+    let bundler = o.env.register(Bundler, ());
+    let mut inv = o.call(
+        &bundler,
+        "cancel_and_more",
+        (o.carol.badge.clone(), ready_at).into_val(&o.env),
+    );
+    inv.sub_invocations = std::vec![o.call(
+        &o.carol.badge,
+        "cancel_recovery",
+        (ready_at,).into_val(&o.env)
+    )]
+    .try_into()
+    .unwrap();
+    o.env
+        .set_auths(&[o.badge_entry(&o.carol.badge, &o.carol.key, inv)]);
+    assert!(BundlerClient::new(&o.env, &bundler)
+        .try_cancel_and_more(&o.carol.badge, &ready_at)
+        .is_err());
+    assert!(o.refused_with(badge_error::RECOVERY_PENDING));
+    assert!(carol.pending_recovery().is_some());
+}
+
+#[test]
+fn a_stolen_key_can_refuse_a_recovery_but_not_a_revoke() {
+    let o = setup();
+    // The contract can't tell a thief with Bob's key from Bob, so a thief can
+    // refuse the recovery and end the pause...
+    assert!(o.start_recovery(&o.bob.badge, &o.new_key(), &[&o.alice, &o.carol]));
+    assert!(o.cancel_recovery(&o.bob, &o.bob.key));
+    assert!(o.pay(&o.ops, &[&o.bob], 10));
+    // ...which is why a stolen key means revoke. That one is final.
+    assert!(o.revoke(&o.bob.badge, &[&o.alice, &o.carol]));
+    assert!(!o.pay(&o.ops, &[&o.bob], 10));
+    assert!(o.refused_with(badge_error::REVOKED));
+}
+
+#[test]
+fn recoveries_are_announced_so_the_person_can_object() {
+    let o = setup();
+    let new = o.new_key();
+    let badge = &o.carol.badge;
+    let ready_at = T0 + DELAY;
+    assert!(o.start_recovery(badge, &new, &[&o.alice, &o.bob]));
+    let started = badge::RecoveryStarted {
+        badge: badge.clone(),
+        new_key: new.clone(),
+        ready_at,
+    };
+    assert_eq!(
+        o.env.events().all().filter_by_contract(badge),
+        std::vec![started.to_xdr(&o.env, badge)]
+    );
+    assert!(o.cancel_recovery(&o.carol, &o.carol.key));
+    let cancelled = badge::RecoveryCancelled {
+        badge: badge.clone(),
+        new_key: new,
+    };
+    assert_eq!(
+        o.env.events().all().filter_by_contract(badge),
+        std::vec![cancelled.to_xdr(&o.env, badge)]
+    );
+}
+
+// ---------------------------------------------------------------- staying alive
+
+#[test]
+fn using_an_account_keeps_it_and_its_badges_from_expiring() {
+    let o = setup();
+    let ttl = |c: &Address| {
+        o.env
+            .as_contract(c, || o.env.storage().instance().get_ttl())
+    };
+    // The stand-in key is not under test: keep it alive by hand.
+    o.env.as_contract(&o.dave.key, || {
+        o.env.storage().instance().extend_ttl(100_000, 100_000)
+    });
+    let (ops, dave) = (ttl(&o.ops), ttl(&o.dave.badge));
+    o.env.ledger().with_mut(|l| l.sequence_number += 20_000);
+    assert_eq!(
+        (ttl(&o.ops), ttl(&o.dave.badge)),
+        (ops - 20_000, dave - 20_000)
+    );
+    assert!(o.pay(&o.ops, &[&o.dave], 10));
+    assert_eq!((ttl(&o.ops), ttl(&o.dave.badge)), (ops, dave));
 }

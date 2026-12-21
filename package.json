@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "workspaces": [
+    "sdk",
     "cli",
     "web"
   ],
@@ -11,7 +12,7 @@
     "demo": "npm run demo -w cli --",
     "status": "npm run status -w cli --",
     "web": "npm run dev -w web",
-    "typecheck": "npm run typecheck -w cli && npm run typecheck -w web",
+    "typecheck": "npm run typecheck --workspaces",
     "build:web": "npm run build -w web",
     "wasm": "node scripts/copy-wasm.mjs"
   },

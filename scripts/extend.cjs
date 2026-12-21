@@ -3,13 +3,13 @@
 // fee payer, whose secret stays in .secrets/ (gitignored).
 // Run: node scripts/extend.cjs [ledgers]   default 1,036,800 = ~60 days
 const path = require('path');
-const { liveKeys, dep, sdk } = require('./keys.cjs');
+const { liveKeys, sdk, RPC_URL } = require('./keys.cjs');
 const { rpc, TransactionBuilder, Operation, Keypair, SorobanDataBuilder, Networks, BASE_FEE } = sdk;
 const secrets = require(path.join(__dirname, '../.secrets/testnet-keys.local.json'));
 const EXTEND_TO = Number(process.argv[2] || 1_036_800);
 
 (async () => {
-  const server = new rpc.Server(dep.rpcUrl);
+  const server = new rpc.Server(RPC_URL);
   const kp = Keypair.fromSecret(secrets.payer);
   const keys = (await liveKeys(server)).filter((r) => r.liveUntil).map((r) => r.key);
   let tx = new TransactionBuilder(await server.getAccount(kp.publicKey()), { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })

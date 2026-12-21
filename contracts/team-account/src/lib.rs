@@ -20,14 +20,17 @@
 //!   policy and limits, the same way it recovers and revokes badges. So a
 //!   revoked member does not leave an account stuck: the org replaces them.
 //!
-//! A quorum counts people, not badges: two attached badges that forward to
-//! the same key are refused, and members must be badges of this org.
+//! A quorum counts keys, not badges: two attached badges that forward to the
+//! same key are refused. And every member must be a badge of this org that runs
+//! the exact badge code this account was created with (`badge_wasm`), checked
+//! at each approval, so a look-alike contract that says yes to anything can't
+//! hold a vote.
 
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
     contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
     crypto::Hash,
-    symbol_short, Address, Env, Map, TryFromVal, Vec,
+    symbol_short, Address, BytesN, Env, Executable, Map, TryFromVal, Vec,
 };
 
 #[cfg(test)]
@@ -35,8 +38,10 @@ mod test;
 
 pub const MAX_MEMBERS: u32 = 16;
 const DAY_SECS: u64 = 86_400;
-const TTL_THRESHOLD: u32 = 17_280;
+/// About 30 days at 5 s per ledger, topped up at most once a day. Not the
+/// contract code, which all accounts share: see the badge contract.
 const TTL_EXTEND_TO: u32 = 518_400;
+const TTL_THRESHOLD: u32 = TTL_EXTEND_TO - 17_280;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -58,6 +63,9 @@ pub enum AccountError {
     DuplicateKey = 8,
     /// A member must be a badge whose org is this account's org.
     WrongOrg = 9,
+    /// A member that is not a contract running this account's badge code.
+    /// (Not 10: that is the token contract's "not enough balance".)
+    NotABadge = 20,
 }
 
 /// What this account reads from a member badge (`Badge::info` in the badge
@@ -96,6 +104,7 @@ pub struct DaySpend {
 #[derive(Clone)]
 enum DataKey {
     Org,
+    BadgeWasm,
     Members,
     Policy,
     Limit(Address),
@@ -133,6 +142,17 @@ pub struct LimitChanged {
     pub daily_limit: Option<i128>,
 }
 
+/// The audit trail: which badges approved an action of this account. It is in
+/// the same transaction as the action itself (e.g. the token's `transfer`).
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Approved {
+    /// true for a payment within the daily limit, false for anything larger.
+    #[topic]
+    pub everyday: bool,
+    pub badges: Vec<Address>,
+}
+
 #[contract]
 pub struct TeamAccount;
 
@@ -141,11 +161,15 @@ impl TeamAccount {
     pub fn __constructor(
         env: Env,
         org: Address,
+        badge_wasm: BytesN<32>,
         members: Vec<Address>,
         threshold: u32,
         large_threshold: u32,
         daily_limits: Vec<(Address, i128)>,
     ) -> Result<(), AccountError> {
+        let st = env.storage().instance();
+        st.set(&DataKey::Org, &org);
+        st.set(&DataKey::BadgeWasm, &badge_wasm);
         let mut unique = Vec::new(&env);
         for m in members.iter() {
             if unique.contains(&m) {
@@ -157,9 +181,7 @@ impl TeamAccount {
         if unique.len() > MAX_MEMBERS {
             return Err(AccountError::TooManyMembers);
         }
-        check_policy(threshold, large_threshold, unique.len())?;
-        let st = env.storage().instance();
-        st.set(&DataKey::Org, &org);
+        check_policy(threshold, large_threshold, usable(&env, &unique))?;
         st.set(&DataKey::Members, &unique);
         st.set(
             &DataKey::Policy,
@@ -182,6 +204,11 @@ impl TeamAccount {
 
     pub fn org(env: Env) -> Address {
         org(&env)
+    }
+
+    /// SHA-256 of the badge code this account accepts. Fixed for its lifetime.
+    pub fn badge_wasm(env: Env) -> BytesN<32> {
+        badge_wasm(&env)
     }
 
     pub fn members(env: Env) -> Vec<Address> {
@@ -234,17 +261,20 @@ impl TeamAccount {
 
     pub fn remove_member(env: Env, badge: Address) -> Result<(), AccountError> {
         org(&env).require_auth();
-        let mut m = members(&env);
+        let before = members(&env);
+        let mut m = before.clone();
         let Some(i) = m.first_index_of(&badge) else {
             return Err(AccountError::NotAMember);
         };
         m.remove(i);
         let p = policy(&env);
-        // Never leave the account unable to reach its own quorum: enough
-        // members listed, and, if this badge still works, enough that work.
+        // Never leave the account unable to reach its own quorum. If it
+        // already can't, a member may still go as long as it is not one of
+        // the usable ones (a revoked badge, say).
         check_policy(p.threshold, p.large_threshold, m.len())?;
-        if !badge_info(&env, &badge).revoked {
-            check_policy(p.threshold, p.large_threshold, active(&env, &m))?;
+        let left = usable(&env, &m);
+        if left < p.large_threshold && left < usable(&env, &before) {
+            return Err(AccountError::BadThresholds);
         }
         env.storage().instance().set(&DataKey::Members, &m);
         bump(&env);
@@ -254,8 +284,7 @@ impl TeamAccount {
 
     pub fn set_policy(env: Env, threshold: u32, large_threshold: u32) -> Result<(), AccountError> {
         org(&env).require_auth();
-        // Count only badges that still work: revoked ones can never approve.
-        check_policy(threshold, large_threshold, active(&env, &members(&env)))?;
+        check_policy(threshold, large_threshold, usable(&env, &members(&env)))?;
         env.storage().instance().set(
             &DataKey::Policy,
             &Policy {
@@ -316,9 +345,9 @@ impl CustomAccountInterface for TeamAccount {
             if !m.contains(&b) {
                 return Err(AccountError::NotAMember);
             }
-            // One person, one approval: the host only rejects the same badge
+            // One key, one approval: the host only rejects the same badge
             // twice, so check that no two badges share a key.
-            let key = badge_info(&env, &b).key;
+            let key = badge_info(&env, &b)?.key;
             if keys.contains(&key) {
                 return Err(AccountError::DuplicateKey);
             }
@@ -326,7 +355,8 @@ impl CustomAccountInterface for TeamAccount {
         }
 
         let p = policy(&env);
-        let needed = if is_everyday(&env, &auth_contexts) {
+        let everyday = is_everyday(&env, &auth_contexts);
+        let needed = if everyday {
             p.threshold
         } else {
             p.large_threshold
@@ -340,6 +370,11 @@ impl CustomAccountInterface for TeamAccount {
         }
         // An account in use stays live, not only one that is edited.
         bump(&env);
+        Approved {
+            everyday,
+            badges: attached,
+        }
+        .publish(&env);
         Ok(())
     }
 }
@@ -415,25 +450,45 @@ fn check_policy(threshold: u32, large_threshold: u32, members: u32) -> Result<()
     Ok(())
 }
 
-fn badge_info(env: &Env, badge: &Address) -> BadgeInfo {
-    BadgeReader::new(env, badge).info()
+/// Asks a badge about itself, but only if it runs the badge code this account
+/// trusts: any other contract could answer whatever it likes. That code has no
+/// upgrade function. A contract can also borrow its code from another one
+/// (CAP-85) that may swap it later, which is why this runs at every approval.
+fn badge_info(env: &Env, badge: &Address) -> Result<BadgeInfo, AccountError> {
+    match badge.executable() {
+        Some(Executable::Wasm(hash)) if hash == badge_wasm(env) => {
+            Ok(BadgeReader::new(env, badge).info())
+        }
+        _ => Err(AccountError::NotABadge),
+    }
 }
 
-/// A member must be a badge (anything else fails to answer `info`) that this
-/// org can recover and revoke.
+/// A member must be a badge that this org can recover and revoke. Anyone can
+/// make a badge that names this org, with a key of their own, so whoever
+/// approves `add_member` should check the badge's `info` first.
 fn check_badge(env: &Env, org: &Address, badge: &Address) -> Result<(), AccountError> {
-    if badge_info(env, badge).org != *org {
+    if badge_info(env, badge)?.org != *org {
         return Err(AccountError::WrongOrg);
     }
     Ok(())
 }
 
-/// Members whose badge is not revoked.
-fn active(env: &Env, members: &Vec<Address>) -> u32 {
-    members
-        .iter()
-        .filter(|b| !badge_info(env, b).revoked)
-        .count() as u32
+/// How many approvals these members can give together: different keys, on
+/// badges that are not revoked.
+fn usable(env: &Env, members: &Vec<Address>) -> u32 {
+    let mut keys: Vec<Address> = Vec::new(env);
+    for b in members.iter() {
+        if let Ok(info) = badge_info(env, &b) {
+            if !info.revoked && !keys.contains(&info.key) {
+                keys.push_back(info.key);
+            }
+        }
+    }
+    keys.len()
+}
+
+fn badge_wasm(env: &Env) -> BytesN<32> {
+    env.storage().instance().get(&DataKey::BadgeWasm).unwrap()
 }
 
 fn org(env: &Env) -> Address {
@@ -449,7 +504,9 @@ fn policy(env: &Env) -> Policy {
 }
 
 fn bump(env: &Env) {
-    env.storage()
-        .instance()
-        .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+    env.deployer().extend_ttl_for_contract_instance(
+        env.current_contract_address(),
+        TTL_THRESHOLD,
+        TTL_EXTEND_TO,
+    );
 }

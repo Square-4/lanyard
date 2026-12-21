@@ -1,5 +1,6 @@
 // Thin helpers over @stellar/stellar-sdk: send transactions, read contracts,
 // and sign Soroban auth entries through Lanyard's badge tree (CAP-71).
+// Runs in Node and in the browser: no Node APIs in here.
 import {
   Address,
   BASE_FEE,
@@ -19,7 +20,7 @@ import {
   type Transaction,
 } from '@stellar/stellar-sdk';
 
-export const RPC_URL = process.env.LANYARD_RPC_URL ?? 'https://soroban-testnet.stellar.org';
+export const RPC_URL = 'https://soroban-testnet.stellar.org';
 export const PASSPHRASE = Networks.TESTNET;
 export const server = new rpc.Server(RPC_URL);
 
@@ -56,10 +57,16 @@ export const ERRORS: Record<number, string> = {
   7: 'BadLimit',
   8: 'DuplicateKey',
   9: 'WrongOrg',
+  10: 'NotEnoughBalance', // from the token contract
+  20: 'NotABadge',
   101: 'Revoked',
   102: 'NoKey',
   103: 'WrongKey',
   104: 'SameKey',
+  105: 'RecoveryPending',
+  106: 'NoRecovery',
+  107: 'TooEarly',
+  108: 'BadDelay',
 };
 
 /** Contract error codes recorded in a failed simulation's diagnostic events. */
@@ -134,7 +141,7 @@ async function signEntries(
   return out;
 }
 
-const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+export const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
 
 /** Send a signed transaction, retrying while the network asks us to. */
 export async function send(tx: Transaction): Promise<rpc.Api.SendTransactionResponse> {
@@ -146,10 +153,10 @@ export async function send(tx: Transaction): Promise<rpc.Api.SendTransactionResp
 }
 
 export async function waitFor(hashHex: string): Promise<rpc.Api.GetTransactionResponse> {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 90; i++) {
     const r = await server.getTransaction(hashHex);
     if (r.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return r;
-    await sleep(1500);
+    await sleep(1000);
   }
   throw new Error(`timed out waiting for ${hashHex}`);
 }
@@ -199,11 +206,12 @@ export async function submitOp(payer: Keypair, op: xdr.Operation, approvals: App
   }
   tx.sign(payer);
   const sent = await send(tx);
-  if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') return decodeRefusal(JSON.stringify(sent.errorResult ?? sent));
+  // Past this point the contracts have said yes in simulation, so a failure is
+  // trouble with the network or the transaction, never a refusal: throw.
+  if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE')
+    throw new Error(`the network rejected the transaction: ${sent.errorResult?.result.type ?? sent.status}`);
   const done = await waitFor(sent.hash);
-  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-    return decodeRefusal(`tx ${sent.hash} ${done.status}`);
-  }
+  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`transaction ${sent.hash} ended as ${done.status}`);
   const rv = done.returnValue ? scValToNative(done.returnValue) : undefined;
   return { ok: true, hash: sent.hash, ledger: done.ledger, returnValue: rv };
 }
@@ -221,10 +229,10 @@ export async function read<T = unknown>(contractId: string, method: string, args
 }
 
 /** The C… address createCustomContract will produce for (deployer, salt). */
-export function predictContractId(deployer: string, salt: Buffer): string {
+export function predictContractId(deployer: string, salt: Uint8Array): string {
   const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
     new xdr.HashIdPreimageContractId({
-      networkId: hash(Buffer.from(PASSPHRASE)),
+      networkId: hash(PASSPHRASE),
       contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
         new xdr.ContractIdPreimageFromAddress({ address: new Address(deployer).toScAddress(), salt }),
       ),

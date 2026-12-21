@@ -9,7 +9,7 @@
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^17.5.0"
+    "lanyard-sdk": "*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

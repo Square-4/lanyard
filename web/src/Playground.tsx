@@ -1,0 +1,435 @@
+// "Try it": the visitor opens an org of their own on Testnet and runs it.
+// The keys are made in this tab and live only in its memory. No wallet.
+import { useEffect, useRef, useState } from 'react';
+import {
+  type AccountName,
+  type AccountState,
+  type BadgeState,
+  LABELS,
+  NAMES,
+  type Name,
+  Org,
+  type OrgState,
+  type Refused,
+  type Sent,
+  type Signer,
+  type Step,
+  describe,
+  readOrg,
+  toStep,
+} from 'lanyard-sdk';
+import badgeWasm from '../../deployments/wasm/lanyard_badge.wasm?url';
+import teamAccountWasm from '../../deployments/wasm/lanyard_team_account.wasm?url';
+import { OrgView, StepResult } from './OrgView';
+
+/** Seconds of notice before a recovery takes effect. Long enough to see it. */
+const RECOVERY_DELAY = 45;
+const ADMINS: Name[] = ['alice', 'bob', 'carol'];
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const list = (names: string[]) => names.map(cap).join(' + ');
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const bytes = async (url: string) => new Uint8Array(await (await fetch(url)).arrayBuffer());
+
+/** Something to do with the org: a line for the log, and the call itself. */
+interface Task {
+  title: string;
+  who: string;
+  run: (org: Org) => Promise<Sent | Refused>;
+  /** Shown while it runs, if it is not just a few seconds on the network. */
+  wait?: string;
+}
+
+/** Two admins who can approve something about `target`: a badge can't vote on
+ *  itself, and a revoked or paused one can't vote at all. */
+function pickAdmins(state: OrgState, target?: Name): Name[] {
+  const admin = state.accounts.find((a) => a.name === 'admin');
+  return ADMINS.filter((n) => {
+    const b = state.badges.find((x) => x.name === n);
+    return n !== target && b && !b.revoked && !b.pending && admin?.members.includes(b.id);
+  }).slice(-2);
+}
+
+const pay = (from: AccountName, amount: number, who: string, signers: (o: Org) => Signer[]): Task => ({
+  title: `Pay ${amount} XLM from ${cap(from)}`,
+  who,
+  run: (o) => o.pay(from, signers(o), amount),
+});
+
+/** The phone Bob lost: his key until the recovery finishes, his old one after. */
+const lostPhone = (o: Org): Signer => (o.data.people.bob.oldKeys.length ? o.oldPhone('bob') : o.signer('bob'));
+
+const TOUR: { text: string; task: Task }[] = [
+  {
+    text: 'Dave pays a 25 XLM bill alone. It is within the daily limit.',
+    task: pay('ops', 25, 'Dave', (o) => [o.signer('dave')]),
+  },
+  { text: 'Dave tries to pay 150 XLM alone. It is not.', task: pay('ops', 150, 'Dave', (o) => [o.signer('dave')]) },
+  {
+    text: 'Bob loses his phone. Two admins start moving his badge to a new one.',
+    task: {
+      title: "Start moving Bob's badge to a new phone",
+      who: 'Alice + Carol',
+      run: (o) => o.startRecovery('bob', ['alice', 'carol']),
+    },
+  },
+  {
+    text: "The lost phone tries to pay. Bob's badge is already paused.",
+    task: pay('ops', 10, "Bob's lost phone", (o) => [lostPhone(o)]),
+  },
+  {
+    text: `When the ${RECOVERY_DELAY} seconds of notice are over, the badge moves to Bob's new phone.`,
+    task: {
+      title: "Finish Bob's recovery",
+      who: 'anyone',
+      run: (o) => o.finishRecovery('bob', { wait: true }),
+      wait: 'waiting out the rest of the notice period',
+    },
+  },
+  {
+    text: "Bob's new phone and Dave approve the 150 XLM together. Nobody has edited Ops.",
+    task: pay('ops', 150, 'Bob + Dave', (o) => [o.signer('bob'), o.signer('dave')]),
+  },
+  {
+    text: 'Dave leaves. Two admins revoke one badge.',
+    task: { title: "Revoke Dave's badge", who: 'Alice + Carol', run: (o) => o.revoke('dave', ['alice', 'carol']) },
+  },
+  { text: 'Dave tries Ops.', task: pay('ops', 5, 'Dave', (o) => [o.signer('dave')]) },
+  {
+    text: 'Dave tries Payroll. Same answer, from an account nobody touched.',
+    task: pay('payroll', 5, 'Dave', (o) => [o.signer('dave')]),
+  },
+];
+
+export default function Playground() {
+  const [org, setOrg] = useState<Org | null>(null);
+  const [state, setState] = useState<OrgState | null>(null);
+  const [progress, setProgress] = useState<string[]>([]);
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [tour, setTour] = useState<Record<number, Step>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function open() {
+    setError(null);
+    setProgress([]);
+    setBusy('Opening your org');
+    try {
+      const [badge, teamAccount] = await Promise.all([bytes(badgeWasm), bytes(teamAccountWasm)]);
+      const created = await Org.create({
+        wasm: { badge, teamAccount },
+        recoveryDelay: RECOVERY_DELAY,
+        onProgress: (line) => setProgress((p) => [...p, line]),
+      });
+      setState(await readOrg(describe(created, [])));
+      setOrg(created);
+    } catch (e) {
+      setError(`Could not open an org: ${message(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function run(task: Task, tourIndex?: number) {
+    if (!org || busy) return;
+    setError(null);
+    setBusy(`${task.title}: ${task.wait ?? 'signing and sending to Testnet, a few seconds'}`);
+    try {
+      const step = toStep(steps.length + 1, task.title, task.who, await task.run(org));
+      setSteps((s) => [...s, step]);
+      if (tourIndex !== undefined) setTour((t) => ({ ...t, [tourIndex]: step }));
+      setState(await readOrg(describe(org, [])));
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!org || !state) return <Start busy={busy !== null} progress={progress} error={error} onOpen={open} />;
+
+  const last = steps.at(-1);
+  const next = TOUR.findIndex((_, i) => !tour[i]);
+  return (
+    <>
+      <section className="try">
+        <div className="tour">
+          <h2>A tour, one click at a time</h2>
+          <ol>
+            {TOUR.map((t, i) => (
+              <li key={t.text} className={i === next ? 'is-next' : ''}>
+                <span>
+                  {t.text}
+                  {tour[i] && (
+                    <span className="tour-result">
+                      <StepResult step={tour[i]} />
+                    </span>
+                  )}
+                </span>
+                {i === next && (
+                  <button className="primary" disabled={busy !== null} onClick={() => run(t.task, i)}>
+                    Do it
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+          {next === -1 && (
+            <p className="sub">
+              That's the tour. Now the part that keeps the admins honest: press <b>Lost phone</b> on Carol, as if Alice and Bob
+              wanted her badge, then <b>Carol refuses</b>.
+            </p>
+          )}
+        </div>
+        <PayForm org={org} busy={busy !== null} onPay={run} />
+      </section>
+
+      <OrgView
+        dep={describe(org, steps)}
+        state={state}
+        newestFirst
+        actions={{
+          person: (b) => <PersonActions badge={b} state={state} busy={busy !== null} onRun={run} />,
+          account: (a) => <MemberActions account={a} state={state} busy={busy !== null} onRun={run} />,
+        }}
+      />
+
+      <div className="status" role="status">
+        {busy ? (
+          <>
+            <span className="spin" /> {busy}…
+          </>
+        ) : error ? (
+          <span className="refused">{error}</span>
+        ) : last ? (
+          <>
+            {last.title} ({last.who}): {last.ok && 'done, '}
+            <StepResult step={last} />
+          </>
+        ) : (
+          'Your org is live on Testnet. Follow the tour, or do whatever you like.'
+        )}
+      </div>
+    </>
+  );
+}
+
+function Start(p: { busy: boolean; progress: string[]; error: string | null; onOpen: () => void }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!p.busy) return;
+    const started = Date.now();
+    const t = setInterval(() => setSeconds(Math.round((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [p.busy]);
+  return (
+    <section className="start">
+      <p>
+        Opens a new org on Testnet for you: four people with a badge each, an admin account, and two team accounts with 1,000 test
+        XLM. Then you pay, lose phones and fire people, and watch what the network allows. No wallet and no sign-up. The keys are
+        made in this tab and forgotten when you close it.
+      </p>
+      <button className="primary big" onClick={p.onOpen} disabled={p.busy}>
+        {p.busy ? `Opening your org… ${seconds} s` : p.error ? 'Try again' : 'Open an org (about 45 seconds)'}
+      </button>
+      {p.busy && (
+        <ul className="progress">
+          {p.progress.map((line, i) => (
+            <li key={line} className={i === p.progress.length - 1 ? 'now' : ''}>
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.error && <div className="error">{p.error}</div>}
+    </section>
+  );
+}
+
+function PayForm({ org, busy, onPay }: { org: Org; busy: boolean; onPay: (t: Task) => void }) {
+  const [from, setFrom] = useState<AccountName>('ops');
+  const [amount, setAmount] = useState('40');
+  // Who signs, and with which of their phones (0 is today's).
+  const [signing, setSigning] = useState<Partial<Record<Name, number>>>({ bob: 0 });
+  const value = Number(amount);
+  const names = NAMES.filter((n) => signing[n] !== undefined);
+
+  const submit = () => {
+    const who = names.map((n) => (signing[n] ? `${cap(n)}'s old phone` : cap(n))).join(' + ');
+    onPay(
+      pay(from, value, who, (o) =>
+        names.map((n) => {
+          const p = o.data.people[n];
+          return { badge: p.badge, key: [p.key, ...p.oldKeys][signing[n]!] };
+        }),
+      ),
+    );
+  };
+
+  return (
+    <form
+      className="pay"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <h2>Or pay someone yourself</h2>
+      <label>
+        From
+        <select value={from} onChange={(e) => setFrom(e.target.value as AccountName)}>
+          <option value="ops">Ops</option>
+          <option value="payroll">Payroll</option>
+        </select>
+      </label>
+      <label>
+        XLM
+        <input type="number" min="0.01" max="1000" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </label>
+      <fieldset>
+        <legend>Signed by</legend>
+        {NAMES.map((n) => (
+          <div key={n} className="signer">
+            <label>
+              <input
+                type="checkbox"
+                checked={signing[n] !== undefined}
+                onChange={(e) => setSigning((s) => ({ ...s, [n]: e.target.checked ? 0 : undefined }))}
+              />
+              {LABELS[n]}
+            </label>
+            {signing[n] !== undefined && org.data.people[n].oldKeys.length > 0 && (
+              <select
+                aria-label={`Which of ${cap(n)}'s phones`}
+                value={signing[n]}
+                onChange={(e) => setSigning((s) => ({ ...s, [n]: Number(e.target.value) }))}
+              >
+                <option value={0}>current phone</option>
+                {org.data.people[n].oldKeys.map((k, i) => (
+                  <option key={k.publicKey()} value={i + 1}>
+                    {i === 0 ? 'previous phone' : `phone before that (${i + 1})`}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        ))}
+      </fieldset>
+      <button disabled={busy || names.length === 0 || !(value > 0)}>Sign and pay the vendor</button>
+    </form>
+  );
+}
+
+interface ActionProps {
+  state: OrgState;
+  busy: boolean;
+  onRun: (t: Task) => void;
+}
+
+function PersonActions({ badge, state, busy, onRun }: ActionProps & { badge: BadgeState }) {
+  const now = useNow(badge.pending !== null);
+  const name = badge.name as Name;
+  if (badge.revoked) return <span className="small">Final. There is no un-revoke.</span>;
+  const admins = pickAdmins(state, name);
+  const by = list(admins);
+  const off = busy || admins.length < 2;
+  const whose = `${cap(name)}'s`;
+  const revoke = (
+    <button
+      disabled={off}
+      title={`Signed by ${by}`}
+      onClick={() => onRun({ title: `Revoke ${whose} badge`, who: by, run: (o) => o.revoke(name, admins) })}
+    >
+      Revoke
+    </button>
+  );
+  if (badge.pending) {
+    const left = Math.max(0, Math.ceil(badge.pending.readyAt - now / 1000));
+    return (
+      <>
+        <button
+          disabled={busy}
+          onClick={() => onRun({ title: `Finish ${whose} recovery`, who: 'anyone', run: (o) => o.finishRecovery(name) })}
+        >
+          Finish{left > 0 ? ` (in ${left} s)` : ''}
+        </button>
+        <button
+          disabled={busy}
+          onClick={() =>
+            onRun({ title: `Refuse the recovery of ${whose} badge`, who: cap(name), run: (o) => o.cancelRecovery(name) })
+          }
+        >
+          {cap(name)} refuses
+        </button>
+        {revoke}
+      </>
+    );
+  }
+  return (
+    <>
+      <button
+        disabled={busy}
+        title={`Signed by ${cap(name)}'s current phone and the new one`}
+        onClick={() => onRun({ title: `Move ${whose} badge to a new phone`, who: cap(name), run: (o) => o.rotate(name) })}
+      >
+        New phone
+      </button>
+      <button
+        disabled={off}
+        title={`Signed by ${by}`}
+        onClick={() =>
+          onRun({ title: `Start moving ${whose} badge to a new phone`, who: by, run: (o) => o.startRecovery(name, admins) })
+        }
+      >
+        Lost phone
+      </button>
+      {revoke}
+    </>
+  );
+}
+
+function MemberActions({ account, state, busy, onRun }: ActionProps & { account: AccountState }) {
+  const admins = pickAdmins(state);
+  if (account.name === 'admin') return null;
+  const to = account.name as AccountName;
+  const off = busy || admins.length < 2;
+  const has = (n: Name) => account.members.includes(state.badges.find((b) => b.name === n)!.id);
+  return (
+    <div className="edit">
+      <select
+        aria-label={`Change who is on ${account.name}`}
+        value=""
+        disabled={off}
+        onChange={(e) => {
+          const n = e.target.value as Name;
+          const [title, method] = has(n)
+            ? ([`Take ${cap(n)} off ${cap(to)}`, 'removeMember'] as const)
+            : ([`Put ${cap(n)} on ${cap(to)}`, 'addMember'] as const);
+          onRun({ title, who: list(admins), run: (o) => o[method](to, n, admins) });
+        }}
+      >
+        <option value="" disabled>
+          Admins change who is on it…
+        </option>
+        {NAMES.map((n) => (
+          <option key={n} value={n}>
+            {has(n) ? `Remove ${cap(n)}` : `Add ${cap(n)}`}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** The time, ticking once a second while `active`. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  const timer = useRef<ReturnType<typeof setInterval>>();
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    timer.current = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer.current);
+  }, [active]);
+  return now;
+}
