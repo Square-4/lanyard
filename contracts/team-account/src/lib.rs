@@ -24,7 +24,8 @@
 //! same key are refused. And every member must be a badge of this org that runs
 //! the exact badge code this account was created with (`badge_wasm`), checked
 //! at each approval, so a look-alike contract that says yes to anything can't
-//! hold a vote.
+//! hold a vote. (Admins must still refuse a badge that borrows that code from
+//! another contract: see `badge_info`.)
 
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
@@ -452,12 +453,22 @@ fn check_policy(threshold: u32, large_threshold: u32, members: u32) -> Result<()
 
 /// Asks a badge about itself, but only if it runs the badge code this account
 /// trusts: any other contract could answer whatever it likes. That code has no
-/// upgrade function. A contract can also borrow its code from another one
-/// (CAP-85) that may swap it later, which is why this runs at every approval.
+/// upgrade function, so a badge deployed with it runs it for good.
+///
+/// The exception is a contract that borrows its code from a reference (CAP-85):
+/// it shows the same hash here, but the reference's owner can swap the code,
+/// rewrite the badge's storage (undo a revoke, say) and swap back between two
+/// approvals. Contracts can't see the difference, the ledger entry does: check
+/// it before `add_member`, as `readOrg` in the SDK does.
 fn badge_info(env: &Env, badge: &Address) -> Result<BadgeInfo, AccountError> {
     match badge.executable() {
         Some(Executable::Wasm(hash)) if hash == badge_wasm(env) => {
-            Ok(BadgeReader::new(env, badge).info())
+            // `try_`: a badge that can't answer has no vote, and must not
+            // stop the org from changing the account.
+            match BadgeReader::new(env, badge).try_info() {
+                Ok(Ok(info)) => Ok(info),
+                _ => Err(AccountError::NotABadge),
+            }
         }
         _ => Err(AccountError::NotABadge),
     }

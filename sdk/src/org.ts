@@ -18,6 +18,7 @@ import {
   submitOp,
   waitFor,
 } from './stellar.ts';
+import { readOrg } from './state.ts';
 
 export const XLM = Asset.native().contractId(PASSPHRASE);
 export const NAMES = ['alice', 'bob', 'carol', 'dave'] as const;
@@ -319,7 +320,11 @@ export class Org {
     return r;
   }
 
-  addMember(to: AccountName, name: Name, admins: Name[]): Promise<Sent | Refused> {
+  async addMember(to: AccountName, name: Name, admins: Name[]): Promise<Sent | Refused> {
+    // What the contract can't check for itself (see BadgeState.ownCode).
+    const id = this.data.people[name].badge;
+    const { badges } = await readOrg({ xlm: XLM, badges: [{ name, label: LABELS[name], id }], accounts: [] });
+    if (!badges[0].ownCode) throw new Error(`${LABELS[name]}'s badge borrows its code, so it could be swapped: not adding it`);
     return this.changeMember('add_member', to, name, admins);
   }
 

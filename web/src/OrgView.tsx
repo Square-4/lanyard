@@ -16,6 +16,7 @@ function phoneName(d: Deployment, badge: BadgeState): string {
 }
 
 function Status({ badge }: { badge: BadgeState }) {
+  if (!badge.ownCode) return <span className="tag tag-bad">borrowed code, do not trust</span>;
   if (badge.revoked) return <span className="tag tag-bad">revoked</span>;
   if (badge.pending) {
     return (

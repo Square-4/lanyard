@@ -16,11 +16,13 @@ async function main() {
 
   console.log(`Lanyard org from deployments/${file}, at ledger ${org.ledger}\n\nPeople`);
   for (const b of org.badges) {
-    const status = b.revoked
-      ? 'REVOKED'
-      : b.pending
-        ? `PAUSED, moves to ${short(b.pending.newKey)} at ${new Date(b.pending.readyAt * 1000).toISOString()}`
-        : 'active';
+    const status = !b.ownCode
+      ? 'BORROWED CODE, do not trust'
+      : b.revoked
+        ? 'REVOKED'
+        : b.pending
+          ? `PAUSED, moves to ${short(b.pending.newKey)} at ${new Date(b.pending.readyAt * 1000).toISOString()}`
+          : 'active';
     console.log(`  ${b.label.padEnd(18)} badge ${short(b.id)}  key ${short(b.key)} (v${b.keyVersion})  ${status}`);
   }
 

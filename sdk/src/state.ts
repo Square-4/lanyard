@@ -18,6 +18,10 @@ export interface BadgeState {
   key: string;
   keyVersion: number;
   revoked: boolean;
+  /** The badge code is its own, so it can never change. False if it borrows
+   *  its code from a reference (CAP-85) whose owner could swap it: don't list
+   *  such a badge. Only the ledger entry shows this, contracts can't see it. */
+  ownCode: boolean;
   /** Notice period of a recovery, in seconds. */
   recoveryDelay: number;
   /** A recovery under way; `readyAt` in unix seconds. */
@@ -67,12 +71,14 @@ export async function readOrg(ids: OrgIds): Promise<OrgState> {
     const v = found.get(key.toXDR('base64'));
     return v?.type === 'contractData' ? v.contractData.val : null;
   };
-  /** Instance storage as { "Members": …, "Limit,C…": … }. */
-  const storage = (contract: string): Record<string, unknown> => {
+  const instance = (contract: string) => {
     const v = value(instanceKey(contract));
     if (v?.type !== 'scvContractInstance') throw new Error(`${contract} is not on Testnet (expired or reset)`);
-    return Object.fromEntries((v.instance.storage ?? []).map((e) => [String(scValToNative(e.key)), scValToNative(e.val)]));
+    return v.instance;
   };
+  /** Instance storage as { "Members": …, "Limit,C…": … }. */
+  const storage = (contract: string): Record<string, unknown> =>
+    Object.fromEntries((instance(contract).storage ?? []).map((e) => [String(scValToNative(e.key)), scValToNative(e.val)]));
 
   const badges = ids.badges.map((b): BadgeState => {
     const s = storage(b.id);
@@ -86,6 +92,7 @@ export async function readOrg(ids: OrgIds): Promise<OrgState> {
       key: info.key,
       keyVersion: info.key_version,
       revoked: info.revoked,
+      ownCode: instance(b.id).executable.type === 'contractExecutableWasm',
       recoveryDelay: Number(s.Delay ?? 0),
       pending: p ? { newKey: p.new_key, readyAt: Number(p.ready_at) } : null,
     };

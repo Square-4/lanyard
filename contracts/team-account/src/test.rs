@@ -28,7 +28,7 @@ use soroban_sdk::{
         SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation,
         SorobanCredentials, SorobanDelegateSignature, StringM, VecM,
     },
-    Address, BytesN, Env, Event, IntoVal, String, TryFromVal, Val, Vec,
+    Address, BytesN, Env, Event, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
 use std::cell::Cell;
 
@@ -970,6 +970,31 @@ fn a_contract_posing_as_a_badge_is_never_a_member() {
         &[&o.alice, &o.bob],
     );
     ops.remove_member(&fake);
+    assert_eq!(ops.members().len(), 2);
+}
+
+#[test]
+fn a_broken_badge_cannot_block_the_org() {
+    let o = setup();
+    let ops = TeamAccountClient::new(&o.env, &o.ops);
+    let broken = o.new_badge(&o.admin, &o.new_key(), "Eve");
+    let admins = [&o.alice, &o.bob];
+    let arg: Vec<Val> = (broken.clone(),).into_val(&o.env);
+    o.by_admins(&o.ops, "add_member", arg.clone(), &admins);
+    ops.add_member(&broken);
+    // The right code, but its storage is gone: `info` traps.
+    o.env.as_contract(&broken, || {
+        let info = vec![&o.env, Symbol::new(&o.env, "Info")];
+        assert!(o.env.storage().instance().has(&info));
+        o.env.storage().instance().remove(&info);
+    });
+    assert!(BadgeClient::new(&o.env, &broken).try_info().is_err());
+
+    let policy: Vec<Val> = (2u32, 2u32).into_val(&o.env);
+    o.by_admins(&o.ops, "set_policy", policy, &admins);
+    ops.set_policy(&2, &2);
+    o.by_admins(&o.ops, "remove_member", arg, &admins);
+    ops.remove_member(&broken);
     assert_eq!(ops.members().len(), 2);
 }
 
