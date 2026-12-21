@@ -41,8 +41,10 @@ async function main() {
     const lim = await read<bigint | null>(acc.id, 'daily_limit', [a(dep.xlm)]);
     const spent = await read<bigint>(acc.id, 'spent_today', [a(dep.xlm)]);
     console.log(
-      `  ${acc.name.padEnd(8)} ${short(acc.id)}  ${xlm(bal)} XLM  quorum ${p.threshold}/${p.large_threshold}` +
-        (lim != null ? `  limit ${xlm(lim)}/day, spent today ${xlm(spent)}` : '  no daily limit'),
+      `  ${acc.name.padEnd(8)} ${short(acc.id)}  ${xlm(bal)} XLM  ` +
+        (lim != null
+          ? `${p.threshold} of ${members.length} up to ${xlm(lim)} XLM/day (spent today ${xlm(spent)}), ${p.large_threshold} of ${members.length} above`
+          : `${p.large_threshold} of ${members.length} for everything`),
     );
     console.log(`           members: ${members.map((m) => names.get(m) ?? short(m)).join(', ')}`);
   }

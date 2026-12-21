@@ -352,6 +352,21 @@ impl Org {
         self.env.register(TestKey, ())
     }
 
+    /// A badge issued by `org` for `key` (a second badge, or another org's).
+    fn new_badge(&self, org: &Address, key: &Address, name: &str) -> Address {
+        self.env.register(
+            badge::WASM,
+            (org.clone(), key.clone(), String::from_str(&self.env, name)),
+        )
+    }
+
+    /// Sets the admin approval (`admins`' badges) for one call on `contract`.
+    fn by_admins(&self, contract: &Address, f: &str, args: Vec<Val>, admins: &[&Person]) {
+        let inv = self.call(contract, f, args);
+        self.env
+            .set_auths(&[self.signed_by(&self.admin, admins, inv)]);
+    }
+
     fn vendor_balance(&self) -> i128 {
         TokenClient::new(&self.env, &self.xlm).balance(&self.vendor)
     }
@@ -682,35 +697,36 @@ fn an_account_can_never_lock_itself_out() {
 
 #[test]
 fn constructor_rejects_unusable_policies() {
-    let env = Env::default();
-    let a = Address::generate(&env);
-    let b = Address::generate(&env);
-    let none: Vec<(Address, i128)> = Vec::new(&env);
+    let o = setup();
+    let env = &o.env;
+    let (a, b) = (o.alice.badge.clone(), o.bob.badge.clone());
+    let none: Vec<(Address, i128)> = Vec::new(env);
     let bad = |m: Vec<Address>, t: u32, l: u32, lim: Vec<(Address, i128)>| {
-        let id = Address::generate(&env);
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            env.register_at(&id, TeamAccount, (a.clone(), m, t, l, lim));
+            env.register(TeamAccount, (o.admin.clone(), m, t, l, lim));
         }))
         .is_err()
     };
-    assert!(bad(vec![&env, a.clone(), b.clone()], 0, 1, none.clone())); // zero threshold
-    assert!(bad(vec![&env, a.clone(), b.clone()], 2, 1, none.clone())); // threshold > large
-    assert!(bad(vec![&env, a.clone(), b.clone()], 1, 3, none.clone())); // large > members
-    assert!(bad(vec![&env, a.clone(), a.clone()], 1, 1, none.clone())); // duplicate member
+    assert!(bad(vec![env, a.clone(), b.clone()], 0, 1, none.clone())); // zero threshold
+    assert!(bad(vec![env, a.clone(), b.clone()], 2, 1, none.clone())); // threshold > large
+    assert!(bad(vec![env, a.clone(), b.clone()], 1, 3, none.clone())); // large > members
+    assert!(bad(vec![env, a.clone(), a.clone()], 1, 1, none.clone())); // duplicate member
     assert!(bad(
-        vec![&env, a.clone()],
+        vec![env, a.clone()],
         1,
         1,
-        vec![&env, (b.clone(), -1i128)]
+        vec![env, (o.xlm.clone(), -1i128)]
     )); // negative limit
+    let stranger = o.new_badge(&Address::generate(env), &o.new_key(), "Mallory");
+    assert!(bad(vec![env, a.clone(), stranger], 1, 1, none.clone())); // another org's badge
+    let not_a_badge = Address::generate(env);
+    assert!(bad(vec![env, a.clone(), not_a_badge], 1, 1, none.clone())); // not a badge at all
 
-    let id = Address::generate(&env);
-    env.register_at(
-        &id,
+    let id = env.register(
         TeamAccount,
-        (a.clone(), vec![&env, a, b], 1u32, 2u32, none),
+        (o.admin.clone(), vec![env, a, b], 1u32, 2u32, none),
     );
-    let c = TeamAccountClient::new(&env, &id);
+    let c = TeamAccountClient::new(env, &id);
     assert_eq!(
         c.policy(),
         Policy {
@@ -718,4 +734,194 @@ fn constructor_rejects_unusable_policies() {
             large_threshold: 2
         }
     );
+}
+
+// ---------------------------------------------------------------- people, not badges
+
+#[test]
+fn two_badges_with_one_key_count_as_one_person() {
+    let o = setup();
+    // The org issues Dave a second badge (say, for a second role) and lists it
+    // on Ops. Dave now holds two member badges, but he is still one person.
+    let dave2 = o.new_badge(&o.admin, &o.dave.key, "Dave (second role)");
+    o.by_admins(
+        &o.ops,
+        "add_member",
+        (dave2.clone(),).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    TeamAccountClient::new(&o.env, &o.ops).add_member(&dave2);
+
+    let both = [
+        (o.dave.badge.clone(), o.dave.key.clone()),
+        (dave2, o.dave.key.clone()),
+    ];
+    assert!(!o.pay_with(&o.ops, &both, &o.xlm, 150));
+    assert!(o.refused_with(AccountError::DuplicateKey as u32));
+    assert_eq!(o.vendor_balance(), 0);
+}
+
+#[test]
+fn moving_a_badge_onto_a_colleagues_key_does_not_double_their_vote() {
+    let o = setup();
+    // Bob and Dave collude: Bob rotates his badge onto Dave's key (Dave's key
+    // co-signs, as rotate requires). Dave alone must still not make Ops' large
+    // quorum.
+    assert!(o.rotate(&o.bob, &o.bob.key, &o.dave.key));
+    let both = [
+        (o.bob.badge.clone(), o.dave.key.clone()),
+        (o.dave.badge.clone(), o.dave.key.clone()),
+    ];
+    assert!(!o.pay_with(&o.ops, &both, &o.xlm, 150));
+    assert!(o.refused_with(AccountError::DuplicateKey as u32));
+}
+
+#[test]
+fn members_must_be_badges_of_this_org() {
+    let o = setup();
+    let ops = TeamAccountClient::new(&o.env, &o.ops);
+    // A badge someone made with themselves as org: the org could never revoke it.
+    let foreign = o.new_badge(&Address::generate(&o.env), &o.new_key(), "Mallory");
+    o.by_admins(
+        &o.ops,
+        "add_member",
+        (foreign.clone(),).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    assert_eq!(
+        ops.try_add_member(&foreign),
+        Err(Ok(AccountError::WrongOrg))
+    );
+    // A bare key is not a badge either.
+    let key = o.new_key();
+    o.by_admins(
+        &o.ops,
+        "add_member",
+        (key.clone(),).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    assert!(ops.try_add_member(&key).is_err());
+    assert_eq!(ops.members().len(), 2);
+}
+
+#[test]
+fn revoked_badges_do_not_count_toward_the_lock_out_check() {
+    let o = setup();
+    let admin = TeamAccountClient::new(&o.env, &o.admin);
+    // Carol is revoked: the admin account lists 3 badges, but only 2 work.
+    assert!(o.revoke(&o.carol.badge, &[&o.alice, &o.bob]));
+
+    // Raising the quorum to 3 would need Carol: refused.
+    o.by_admins(
+        &o.admin,
+        "set_policy",
+        (2u32, 3u32).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    assert_eq!(
+        admin.try_set_policy(&2, &3),
+        Err(Ok(AccountError::BadThresholds))
+    );
+    // Removing Bob would leave Alice and a dead badge for a 2-badge quorum: refused.
+    o.by_admins(
+        &o.admin,
+        "remove_member",
+        (o.bob.badge.clone(),).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    assert_eq!(
+        admin.try_remove_member(&o.bob.badge),
+        Err(Ok(AccountError::BadThresholds))
+    );
+
+    // The right order works: add Dave first, then clear Carol's dead badge.
+    o.by_admins(
+        &o.admin,
+        "add_member",
+        (o.dave.badge.clone(),).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    admin.add_member(&o.dave.badge);
+    o.by_admins(
+        &o.admin,
+        "remove_member",
+        (o.carol.badge.clone(),).into_val(&o.env),
+        &[&o.alice, &o.dave],
+    );
+    admin.remove_member(&o.carol.badge);
+    assert_eq!(admin.members().len(), 3);
+}
+
+#[test]
+fn the_org_sets_daily_limits_and_policy() {
+    let o = setup();
+    let ops = TeamAccountClient::new(&o.env, &o.ops);
+    let xlm = o.xlm.clone();
+
+    // Ops' own members cannot raise their limit.
+    let inv = o.call(
+        &o.ops,
+        "set_daily_limit",
+        (xlm.clone(), Some(500i128)).into_val(&o.env),
+    );
+    o.env
+        .set_auths(&[o.signed_by(&o.ops, &[&o.bob, &o.dave], inv)]);
+    assert!(ops.try_set_daily_limit(&xlm, &Some(500)).is_err());
+
+    o.by_admins(
+        &o.ops,
+        "set_daily_limit",
+        (xlm.clone(), Some(-1i128)).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    assert_eq!(
+        ops.try_set_daily_limit(&xlm, &Some(-1)),
+        Err(Ok(AccountError::BadLimit))
+    );
+
+    // The admins raise it to 200: Dave alone can now pay 150.
+    o.by_admins(
+        &o.ops,
+        "set_daily_limit",
+        (xlm.clone(), Some(200i128)).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    ops.set_daily_limit(&xlm, &Some(200));
+    assert!(o.pay(&o.ops, &[&o.dave], 150));
+
+    // Removing the limit makes every XLM payment large.
+    o.by_admins(
+        &o.ops,
+        "set_daily_limit",
+        (xlm.clone(), None::<i128>).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    ops.set_daily_limit(&xlm, &None);
+    assert!(!o.pay(&o.ops, &[&o.dave], 1));
+    assert!(o.refused_with(AccountError::NotEnoughSigners as u32));
+
+    // And the admins can make Ops 2-of-2 for everything.
+    o.by_admins(
+        &o.ops,
+        "set_policy",
+        (2u32, 2u32).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    ops.set_policy(&2, &2);
+    assert_eq!(
+        ops.policy(),
+        Policy {
+            threshold: 2,
+            large_threshold: 2
+        }
+    );
+}
+
+#[test]
+fn an_admin_cannot_approve_changes_to_their_own_badge() {
+    let o = setup();
+    // The host never re-enters a contract that is already running, so while
+    // Carol's badge is being revoked it cannot also vote. The other admins can.
+    assert!(!o.revoke(&o.carol.badge, &[&o.alice, &o.carol]));
+    assert!(o.revoke(&o.carol.badge, &[&o.alice, &o.bob]));
 }

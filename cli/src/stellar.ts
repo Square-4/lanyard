@@ -16,6 +16,7 @@ import {
   xdr,
   Contract,
   Account,
+  type Transaction,
 } from '@stellar/stellar-sdk';
 
 export const RPC_URL = process.env.LANYARD_RPC_URL ?? 'https://soroban-testnet.stellar.org';
@@ -53,6 +54,8 @@ export const ERRORS: Record<number, string> = {
   5: 'AlreadyMember',
   6: 'TooManyMembers',
   7: 'BadLimit',
+  8: 'DuplicateKey',
+  9: 'WrongOrg',
   101: 'Revoked',
   102: 'NoKey',
   103: 'WrongKey',
@@ -131,11 +134,22 @@ async function signEntries(
   return out;
 }
 
-async function waitFor(hashHex: string): Promise<rpc.Api.GetTransactionResponse> {
+const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
+/** Send a signed transaction, retrying while the network asks us to. */
+export async function send(tx: Transaction): Promise<rpc.Api.SendTransactionResponse> {
+  for (let i = 0; ; i++) {
+    const sent = await server.sendTransaction(tx);
+    if (sent.status !== 'TRY_AGAIN_LATER' || i === 5) return sent;
+    await sleep(3000);
+  }
+}
+
+export async function waitFor(hashHex: string): Promise<rpc.Api.GetTransactionResponse> {
   for (let i = 0; i < 60; i++) {
     const r = await server.getTransaction(hashHex);
     if (r.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return r;
-    await new Promise((res) => setTimeout(res, 1500));
+    await sleep(1500);
   }
   throw new Error(`timed out waiting for ${hashHex}`);
 }
@@ -184,8 +198,8 @@ export async function submitOp(payer: Keypair, op: xdr.Operation, approvals: App
     tx = rpc.assembleTransaction(tx, first).build();
   }
   tx.sign(payer);
-  const sent = await server.sendTransaction(tx);
-  if (sent.status === 'ERROR') return decodeRefusal(JSON.stringify(sent.errorResult ?? sent));
+  const sent = await send(tx);
+  if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') return decodeRefusal(JSON.stringify(sent.errorResult ?? sent));
   const done = await waitFor(sent.hash);
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
     return decodeRefusal(`tx ${sent.hash} ${done.status}`);

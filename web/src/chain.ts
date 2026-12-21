@@ -52,7 +52,6 @@ export interface BadgeState {
 export interface AccountState {
   id: string;
   name: string;
-  note: string;
   members: string[];
   threshold: number;
   largeThreshold: number;
@@ -102,7 +101,6 @@ export async function loadState(d: Deployment): Promise<{ badges: BadgeState[]; 
       return {
         id: acc.id,
         name: acc.name,
-        note: acc.note,
         members,
         threshold: policy.threshold,
         largeThreshold: policy.large_threshold,

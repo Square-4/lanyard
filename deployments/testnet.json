@@ -1,74 +1,74 @@
 {
   "network": "testnet",
   "rpcUrl": "https://soroban-testnet.stellar.org",
-  "createdAt": "2026-12-21T19:02:40.873Z",
+  "createdAt": "2026-12-21T20:01:20.390Z",
   "xlm": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "wasmHashes": {
-    "badge": "2b3677660cbaac2943f26e7aa4dc1c73b7f68825c7b5ec1055b62d494a591188",
-    "teamAccount": "c21d07d6874727f32c576bd5c62c876d875eb58643a5479ec5908413ef116da6"
+    "badge": "dd1b17b0f3f6b4b25e2a4f2d72e1d6856d7f65fc39e58d55e9c25c92a41cca0c",
+    "teamAccount": "6dc571a018f27aac543bab0c0e850705ce5daf5f4aeafd036c03968f77b18325"
   },
-  "payer": "GBASX7QMKLAXFR55A4QWGXTVL34IK3YILV6J6TIEXJCEGH3AUR4MWCKA",
-  "vendor": "GA3BIESWJFBNATSK47KCLST27HZHSKEWGW54HIKZCZO4RFF2IGHCRJFF",
+  "payer": "GBYRS6DJPIY3TH3BR6YDMA74QI4KDKIO4QBO7X7S5MUKW44KJKPK5JCA",
+  "vendor": "GDOKOD2SRGDGAO6F4LXPN5RJFAN77SPJSUANR6XKE2ZSO6YKTH562M7E",
   "badges": [
     {
       "name": "alice",
       "label": "Alice (finance)",
-      "id": "CB237G3G2FGPAQDCKKSX6PXLQMVYCUS777TYTGFNB6CFZAGZMH67BP2W"
+      "id": "CDUVRBLEQMH25D353ITTXIBTP7AMG6GQXIPQYNXHNIURC323PYRRLO5F"
     },
     {
       "name": "bob",
       "label": "Bob (engineering)",
-      "id": "CCVJOYCYR4RIHIY4GSWMJ2UCV7UCKCZL7XRULUCT3LD5BB2HIDBZSYTM"
+      "id": "CBE6NPF3NFFHT2FPDB4SDMZUKKRWYQJISID5NK7C66O6KJXY6DAK25XP"
     },
     {
       "name": "carol",
       "label": "Carol (CEO)",
-      "id": "CDQHU7GZYJHUVLEHAAQVB552VR7RIENJLFP5COJOXMDDIWW4HQXYIPFA"
+      "id": "CAAXRC5C6MLCPG2FARTJKMMK5DM37W7F77Q4J6RD77CI7IZNVUJFUUV6"
     },
     {
       "name": "dave",
       "label": "Dave (ops)",
-      "id": "CAI4RFPMPSNOWY5YVQZQEHH2IBRABKU27HERDRJEJMRGQGTTTVIWZFOH"
+      "id": "CCML3ZNPMTHKENEQQ227T77WPFKLNJHL4AJTWMQAQFX74RV6XLQBUFGD"
     }
   ],
   "accounts": [
     {
       "name": "admin",
-      "id": "CA62PQQ4OFLUSPSCYF6IC47WXPH673C22SKZXX5RBGM4D7OHQGIYJZ2U",
+      "id": "CDU2MD7FCDE7OVVJ3HA7WKOOC3FMUSW2MRPWYPAJIVEF46UMTY3ZNQZI",
       "note": "Org root: recovers/revokes badges, manages members. 2 of 3."
     },
     {
       "name": "ops",
-      "id": "CBIVR5XD4MPGC2GSFTXBFE5HULKWZ2KYDXGQ2IZMOYLK4XQ27WQLUBGL",
+      "id": "CCU5FUHZ6GDB65L4BRVNZWLTRNZET6M4ZZFPRAXEAXBLTIVX4NDW23UT",
       "note": "1 badge up to 100 XLM/day, else 2."
     },
     {
       "name": "payroll",
-      "id": "CCHLMFDE7M4HIYHIC7JE5E6QBWJF3SIARQL5CBONMPIVGIP5KJFM3Z3I",
+      "id": "CDH2CPKOQLQKXNRF6H2FRN4KZBSD5YMSDB627RLTGN5GBCT4Y3PA32UY",
       "note": "1 badge up to 100 XLM/day, else 2."
     }
   ],
   "keys": {
-    "alice": "GDP5J72YFRH4UCS46GFBTM5FSG7HWFO6S5W6XMV57QCTTCMND4FKWLJ3",
-    "bob": "GCNOB7X3NJTENRYXGRDR7OYVILCCX7VERG4ONUBMUGNQEWT3V7MN4DLN",
-    "carol": "GBXTEWC4EPTPBV6NT5ZKFG45LX4PKSGE2IX6V4S4PC5ZFXKTDQOFL2E3",
-    "dave": "GC2JVSNQWULXVSWRXOSV2YBJUD7J3T3BCMPYVCKA5QEVUDMC5IITMTO5",
-    "bobNewPhone": "GCIR4EYKEW7NOPQQJFMDBNLQN3DKCK7WK37P3MW3ZNZIYEMI343EGFEF",
-    "aliceNewPhone": "GAUEWVI5GPKCCMVDUEC6J5OQ6DOU3UPS5ZEAUOICYQRKKUUT4IJHY4VF"
+    "alice": "GA5CK5XPS2KG2WB2L6W2BXWZYETMHMXUJQBH7OW4XPF64PMRDIFOBBQY",
+    "bob": "GA43I7NT2E3R533COK2P7D4JPOHXB5IUAWK6D4D23BNRSYYC45UVIDWS",
+    "carol": "GAKNGMKF7JWRFFTVJZNBBJRQTBO6GI3C7Q5BBAZ3SSAVCVYYRQGLCMTI",
+    "dave": "GBIWDAVHKSB4BP2DFNCFOQSC74FYOVTFHXKADMVVGK6CDBRLJWTNRBNF",
+    "bobNewPhone": "GA2SUYEBMGLJAXEQW7AN5C7K7DFG6C42DBAZV45YH77EUMQQYK7Z5PZ5",
+    "aliceNewPhone": "GBD5EF5UBV7UZ4VPDITN5YV65RPYHGLQZB3ZRVO2LEYR7EHYNHNM4TCP"
   },
   "setupTx": {
-    "createAccounts": "1cebb8b6ab90ac8c58e8038d434821fdfd2dee9e37d308aeeae937868bd13d9a",
-    "uploadBadge": "a7188943651f5f424b607ed6ec6d2be6ec6c5f66dedfbd7c8749a82b52a9d535",
-    "uploadTeamAccount": "c3e3ed0983f81486679077a3e01c95f47f05dbcbd51a0ee5d94fb18aee3a696b",
-    "badge_alice": "70c9779257eb95015c5e1c8ec5b7a8056538bdfa48d639533be077d69176f332",
-    "badge_bob": "269da06d228c2debdf6191bee5f1304c7c54856dff0b1d81c3aac30996252731",
-    "badge_carol": "613f822eaf156e1ca40bbc488d93aa4d1f74f436aafd2e974ac44d2f090ce828",
-    "badge_dave": "919a2981a97d8751cf1e4f9442d7e65f5ac99aaa4efba36e20319e600a53bdaf",
-    "account_admin": "b4897fad669071cf9dc16b76691afe6c106af84b08a56d04079af8e4d3a5625b",
-    "account_ops": "20844c8d85ee626b724d79b1582b786045b195b57c5b145b6a4f7696277e2c19",
-    "account_payroll": "9827591ffac2e5f4fc161e00357f7555d0d900df554ac044ee110e6bab06b00b",
-    "fund_ops": "3585a919811cc981a0ecfc51257e456c8cc3790c3048d1a60ebf89a20695bb71",
-    "fund_payroll": "2ff1b30075d7186ab8a084019a8d59b6bb9fd30902e33812fcddd7b2b3cec9c5"
+    "createAccounts": "ebf21c621ac219aed2a932c4c15ef60c9ba12e4f0aed30f8386b51e05848ef2e",
+    "uploadBadge": "17f1ed7067e7bafb7bbf55ce8e6c4d9a2b7ee35efb781a187274e321846fcf6b",
+    "uploadTeamAccount": "ab2f2fed49d00c222a64cc6e29b5303a12f053c7943daa0baf83469e508932cf",
+    "badge_alice": "0c913bda0b73cbf4f4a1bdf33cd3335ec5a8fa37fe6afadc158a4b827cc97ca1",
+    "badge_bob": "62394b6a5fbb23d8f79915785963a3769414c7706159a149ba9efddf53522f64",
+    "badge_carol": "8e2f6c1911ff306554d364b249294d802d6cdf9c33716cee4ea2d5b2ef54ed09",
+    "badge_dave": "343e560774167cde5143bd8637fcf426ab3d5b25d69a5d8f6aa693f8f0eb53c9",
+    "account_admin": "3b9548a1031e37738d1b5e98838c0f7e02770c0a5a631bb6bcdeef4a82834a66",
+    "account_ops": "a90fcc7ccbab2163cef1fb462d27453cf12509409ee77843452768b893dbbd19",
+    "account_payroll": "527e9de991301c7d0e166faf13ad87e142c3c975afe7105cb5d47039ad3b78f9",
+    "fund_ops": "bcc2f18c6e237e6cb72213adb71a0b7a65340da8a8ce74b3189b2f598d7ba254",
+    "fund_payroll": "66dcd021e97009faaee8f1398792e43aefb4a2595634ba6492d164082a07c69c"
   },
   "lifecycle": [
     {
@@ -77,9 +77,9 @@
       "who": "Dave",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:01:51.921Z",
-      "hash": "a467ad4adff654764408c6309dc7cc4b3a663f41e77bac6c46f9c1fcf7f7c4ee",
-      "ledger": 6371211
+      "at": "2026-12-21T20:00:25.797Z",
+      "hash": "6c3ecc23135275f6c241f56c48fc6b1c276df3043356342c0e7f0abdca66a911",
+      "ledger": 6371914
     },
     {
       "n": 2,
@@ -88,7 +88,7 @@
       "expect": "refused",
       "expectReason": "NotEnoughSigners",
       "ok": false,
-      "at": "2026-12-21T19:01:52.997Z",
+      "at": "2026-12-21T20:00:26.712Z",
       "reason": "NotEnoughSigners"
     },
     {
@@ -97,9 +97,9 @@
       "who": "Dave",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:01:59.855Z",
-      "hash": "c383977831b8f6f5b06797ecca506d2b5bde61b5c228c8e88253bbb259566077",
-      "ledger": 6371213
+      "at": "2026-12-21T20:00:33.525Z",
+      "hash": "7d8c67a75445f466ca1b12a519e2674156280d4b0968586a0bd6f440b7297f26",
+      "ledger": 6371915
     },
     {
       "n": 4,
@@ -107,9 +107,9 @@
       "who": "Alice + Carol",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:02:04.868Z",
-      "hash": "b0676432bb4394279ba41e2d5e4f939717188cc9438bef72da864b3ca55da7c3",
-      "ledger": 6371214
+      "at": "2026-12-21T20:00:40.427Z",
+      "hash": "38ac9ce2e0428d87c021cc6494be410ec198bf70ba2c3706053ab5efdd21c04b",
+      "ledger": 6371917
     },
     {
       "n": 5,
@@ -118,7 +118,7 @@
       "expect": "refused",
       "expectReason": "WrongKey",
       "ok": false,
-      "at": "2026-12-21T19:02:05.786Z",
+      "at": "2026-12-21T20:00:41.318Z",
       "reason": "WrongKey"
     },
     {
@@ -127,9 +127,9 @@
       "who": "Bob (new key)",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:02:10.790Z",
-      "hash": "6a86500b8ff12ddce5177744feb447ad2ac77fda19b385adc87601363cff727b",
-      "ledger": 6371215
+      "at": "2026-12-21T20:00:46.726Z",
+      "hash": "10cd10122fcb819d182ae8b6895630798d670ed0b026e501fe489c0837b15c78",
+      "ledger": 6371918
     },
     {
       "n": 7,
@@ -137,9 +137,9 @@
       "who": "Bob + Dave",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:02:15.804Z",
-      "hash": "c6556dcbd1778ccd9c74d7489a5544711c68326b8be6aebad6077898397c78da",
-      "ledger": 6371216
+      "at": "2026-12-21T20:00:49.785Z",
+      "hash": "5850ca50fc6165cfa91f0518a53e34eb8658ff3973eb4f6404778d72afd9b751",
+      "ledger": 6371919
     },
     {
       "n": 8,
@@ -147,9 +147,9 @@
       "who": "Alice",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:02:20.913Z",
-      "hash": "3576cd8693717ff5195aedbca1094f059c718c2adffa6aadbe260e74da7306e7",
-      "ledger": 6371217
+      "at": "2026-12-21T20:00:56.430Z",
+      "hash": "2bc0815557e161a2960c43f713ee7bf438e0694506a578ac83d7ce10b06b041c",
+      "ledger": 6371920
     },
     {
       "n": 9,
@@ -157,9 +157,9 @@
       "who": "Alice + Carol",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:02:25.721Z",
-      "hash": "7edb00e4e97a43caf4b5083f10dd6b8f97ea0f9c9b38a175c8e8f39ecc6293c5",
-      "ledger": 6371218
+      "at": "2026-12-21T20:01:01.262Z",
+      "hash": "966ac28c9c28e11358aade8f0ad6b395adbcca9e9d49615ca57113924288edd8",
+      "ledger": 6371921
     },
     {
       "n": 10,
@@ -168,7 +168,7 @@
       "expect": "refused",
       "expectReason": "Revoked",
       "ok": false,
-      "at": "2026-12-21T19:02:26.542Z",
+      "at": "2026-12-21T20:01:02.122Z",
       "reason": "Revoked"
     },
     {
@@ -178,7 +178,7 @@
       "expect": "refused",
       "expectReason": "Revoked",
       "ok": false,
-      "at": "2026-12-21T19:02:27.354Z",
+      "at": "2026-12-21T20:01:02.884Z",
       "reason": "Revoked"
     },
     {
@@ -187,9 +187,9 @@
       "who": "Alice + Bob",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:02:30.490Z",
-      "hash": "401cc359e5c69f68b98594572dad19cfb1aae799403f1a641a7783027aac265f",
-      "ledger": 6371219
+      "at": "2026-12-21T20:01:11.309Z",
+      "hash": "4f55c185ed1736ff7545984e1c26f9a643786884619a37d317c47616a75b637e",
+      "ledger": 6371923
     },
     {
       "n": 13,
@@ -197,9 +197,9 @@
       "who": "Alice + Bob",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:02:35.668Z",
-      "hash": "2467cb130c76ad804f489c23bf3c3980426f8c9e3d7a652f50f13ff8b85617f3",
-      "ledger": 6371220
+      "at": "2026-12-21T20:01:16.297Z",
+      "hash": "5c88a782a7b7e6bf0ecbce23e524d564fe99daca384db47daadcae4dc397e23b",
+      "ledger": 6371924
     },
     {
       "n": 14,
@@ -207,9 +207,9 @@
       "who": "Alice + Carol",
       "expect": "ok",
       "ok": true,
-      "at": "2026-12-21T19:02:40.560Z",
-      "hash": "d1ebe283ae8b7586493daee5b4b0b2fb03b1abec9f9decd4c584a14e6b18ed0b",
-      "ledger": 6371221
+      "at": "2026-12-21T20:01:20.084Z",
+      "hash": "653ff2b11bd3f31b6d7106957107d0a395271a7e2976279ba98907d7c91543bb",
+      "ledger": 6371925
     }
   ]
 }

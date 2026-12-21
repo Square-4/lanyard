@@ -23,8 +23,10 @@ import {
   invoke,
   predictContractId,
   read,
+  send,
   server,
   submitOp,
+  waitFor,
 } from './stellar.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -118,6 +120,21 @@ async function main() {
   };
   const vendor = Keypair.random();
   const setupTx: Record<string, string> = {};
+  // Saved before anything is funded, so a run that stops halfway leaves its
+  // keys behind. They stay on this machine (.secrets is gitignored).
+  mkdirSync(path.join(root, '.secrets'), { recursive: true });
+  writeFileSync(
+    path.join(root, '.secrets', publish ? 'testnet-keys.local.json' : 'last-run-keys.local.json'),
+    JSON.stringify(
+      {
+        payer: payer.secret(),
+        vendor: vendor.secret(),
+        ...Object.fromEntries(Object.entries(people).map(([k, v]) => [k, v.secret()])),
+      },
+      null,
+      2,
+    ),
+  );
 
   console.log('Setup');
   console.log('  funding a fee payer with friendbot');
@@ -131,14 +148,10 @@ async function main() {
       b.addOperation(Operation.createAccount({ destination: kp.publicKey(), startingBalance: '5' }));
     const tx = b.setTimeout(120).build();
     tx.sign(payer);
-    const sent = await server.sendTransaction(tx);
-    if (sent.status === 'ERROR') throw new Error('createAccount batch failed');
-    for (let i = 0; i < 40; i++) {
-      const g = await server.getTransaction(sent.hash);
-      if (g.status === 'SUCCESS') break;
-      if (g.status === 'FAILED') throw new Error('createAccount batch failed');
-      await new Promise((r) => setTimeout(r, 1500));
-    }
+    const sent = await send(tx);
+    if (sent.status !== 'PENDING') throw new Error(`creating accounts failed: ${sent.status}`);
+    const done = await waitFor(sent.hash);
+    if (done.status !== 'SUCCESS') throw new Error(`creating accounts failed: ${done.status}`);
     setupTx.createAccounts = sent.hash;
   }
 
@@ -313,18 +326,6 @@ async function main() {
   mkdirSync(path.join(root, 'deployments'), { recursive: true });
   writeFileSync(path.join(root, 'deployments', outName), JSON.stringify(deployment, null, 2));
   writeFileSync(path.join(root, 'web', 'public', outName), JSON.stringify(deployment, null, 2));
-  // Secrets of this throwaway run stay on this machine (gitignored).
-  mkdirSync(path.join(root, '.secrets'), { recursive: true });
-  const secrets = {
-    payer: payer.secret(),
-    vendor: vendor.secret(),
-    ...Object.fromEntries(Object.entries(people).map(([k, v]) => [k, v.secret()])),
-  };
-  writeFileSync(
-    path.join(root, '.secrets', publish ? 'testnet-keys.local.json' : 'last-run-keys.local.json'),
-    JSON.stringify(secrets, null, 2),
-  );
-
   const ok = steps.filter((s) => s.ok).length;
   console.log(`\n${steps.length} steps as expected (${ok} transactions, ${steps.length - ok} refusals).`);
   console.log(`Written: deployments/${outName}`);

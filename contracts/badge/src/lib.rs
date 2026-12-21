@@ -20,8 +20,8 @@ use soroban_sdk::{
     Address, Env, String, Vec,
 };
 
-/// About 30 days at 5 s per ledger. Every write pushes the badge's TTL out
-/// this far, so a badge in use does not expire.
+/// About 30 days at 5 s per ledger. Every write and every approval pushes the
+/// badge's TTL out this far, so a badge in use does not expire.
 const TTL_THRESHOLD: u32 = 17_280;
 const TTL_EXTEND_TO: u32 = 518_400;
 
@@ -113,6 +113,9 @@ impl Badge {
 
     /// The org moves the badge to a new key, for a person whose key is lost.
     /// Needs the org's approval (its own quorum) and the new key's signature.
+    /// The badge being recovered cannot be one of the approvers (the host
+    /// forbids re-entering it), so an admin's own badge is recovered by the
+    /// other admins.
     pub fn recover(env: Env, new_key: Address) -> Result<u32, BadgeError> {
         let info = read(&env);
         info.org.require_auth();
@@ -120,8 +123,9 @@ impl Badge {
     }
 
     /// The org kills the badge. Every team account that lists it stops
-    /// accepting it in the same ledger, without any change to those accounts.
-    /// There is no un-revoke: re-hire someone with a new badge.
+    /// accepting it from this ledger on, without any change to those accounts.
+    /// There is no un-revoke: re-hire someone with a new badge. As with
+    /// `recover`, the badge itself cannot be one of the approvers.
     pub fn revoke(env: Env) -> Result<(), BadgeError> {
         let mut info = read(&env);
         info.org.require_auth();
@@ -193,6 +197,9 @@ impl CustomAccountInterface for Badge {
             }
         }
         env.custom_account().delegate_auth(&info.key);
+        env.storage()
+            .instance()
+            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
         Ok(())
     }
 }

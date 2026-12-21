@@ -17,12 +17,15 @@
 //!   contract creation.
 //! - People and policy: the `org` (normally the org's admin team account,
 //!   itself a quorum of badges) adds and removes members and sets the
-//!   policy and limits, the same way it rotates and revokes badges. So a
-//!   revoked member never leaves an account stuck: the org replaces them.
+//!   policy and limits, the same way it recovers and revokes badges. So a
+//!   revoked member does not leave an account stuck: the org replaces them.
+//!
+//! A quorum counts people, not badges: two attached badges that forward to
+//! the same key are refused, and members must be badges of this org.
 
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
-    contract, contracterror, contractevent, contractimpl, contracttype,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
     crypto::Hash,
     symbol_short, Address, Env, Map, TryFromVal, Vec,
 };
@@ -51,6 +54,27 @@ pub enum AccountError {
     TooManyMembers = 6,
     /// Daily limits must be zero or positive.
     BadLimit = 7,
+    /// Two attached badges forward to the same key: that is one person, not two.
+    DuplicateKey = 8,
+    /// A member must be a badge whose org is this account's org.
+    WrongOrg = 9,
+}
+
+/// What this account reads from a member badge (`Badge::info` in the badge
+/// contract; same fields, so it decodes the same value).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BadgeInfo {
+    pub org: Address,
+    pub key: Address,
+    pub label: soroban_sdk::String,
+    pub revoked: bool,
+    pub key_version: u32,
+}
+
+#[contractclient(name = "BadgeReader")]
+pub trait BadgeInterface {
+    fn info(env: Env) -> BadgeInfo;
 }
 
 #[contracttype]
@@ -127,6 +151,7 @@ impl TeamAccount {
             if unique.contains(&m) {
                 return Err(AccountError::AlreadyMember);
             }
+            check_badge(&env, &org, &m)?;
             unique.push_back(m);
         }
         if unique.len() > MAX_MEMBERS {
@@ -171,8 +196,9 @@ impl TeamAccount {
         env.storage().instance().get(&DataKey::Limit(token))
     }
 
-    /// Spent today (UTC) in `token` under the everyday quorum. Payments the
-    /// large quorum approved are not counted.
+    /// Spent today (UTC) in `token` against its daily limit. A payment that
+    /// would have gone over the limit (so needed the large quorum) is not
+    /// counted; one within it is, whoever approved it.
     pub fn spent_today(env: Env, token: Address) -> i128 {
         let today = env.ledger().timestamp() / DAY_SECS;
         match env
@@ -189,7 +215,9 @@ impl TeamAccount {
     // is itself, `__check_auth` treats any call on itself as large -----
 
     pub fn add_member(env: Env, badge: Address) -> Result<(), AccountError> {
-        org(&env).require_auth();
+        let org = org(&env);
+        org.require_auth();
+        check_badge(&env, &org, &badge)?;
         let mut m = members(&env);
         if m.contains(&badge) {
             return Err(AccountError::AlreadyMember);
@@ -212,8 +240,12 @@ impl TeamAccount {
         };
         m.remove(i);
         let p = policy(&env);
-        // Never leave the account unable to reach its own quorum.
+        // Never leave the account unable to reach its own quorum: enough
+        // members listed, and, if this badge still works, enough that work.
         check_policy(p.threshold, p.large_threshold, m.len())?;
+        if !badge_info(&env, &badge).revoked {
+            check_policy(p.threshold, p.large_threshold, active(&env, &m))?;
+        }
         env.storage().instance().set(&DataKey::Members, &m);
         bump(&env);
         MemberRemoved { badge }.publish(&env);
@@ -222,7 +254,8 @@ impl TeamAccount {
 
     pub fn set_policy(env: Env, threshold: u32, large_threshold: u32) -> Result<(), AccountError> {
         org(&env).require_auth();
-        check_policy(threshold, large_threshold, members(&env).len())?;
+        // Count only badges that still work: revoked ones can never approve.
+        check_policy(threshold, large_threshold, active(&env, &members(&env)))?;
         env.storage().instance().set(
             &DataKey::Policy,
             &Policy {
@@ -278,10 +311,18 @@ impl CustomAccountInterface for TeamAccount {
             return Err(AccountError::NoSigners);
         }
         let m = members(&env);
+        let mut keys: Vec<Address> = Vec::new(&env);
         for b in attached.iter() {
             if !m.contains(&b) {
                 return Err(AccountError::NotAMember);
             }
+            // One person, one approval: the host only rejects the same badge
+            // twice, so check that no two badges share a key.
+            let key = badge_info(&env, &b).key;
+            if keys.contains(&key) {
+                return Err(AccountError::DuplicateKey);
+            }
+            keys.push_back(key);
         }
 
         let p = policy(&env);
@@ -297,14 +338,16 @@ impl CustomAccountInterface for TeamAccount {
         for b in attached.iter() {
             env.custom_account().delegate_auth(&b);
         }
+        // An account in use stays live, not only one that is edited.
+        bump(&env);
         Ok(())
     }
 }
 
 /// True only if every call is a `transfer` that fits today's remaining
-/// allowance. Only then is the spend recorded: the daily limit caps what
-/// `threshold` badges can move without the large quorum, so a payment that
-/// needs the large quorum does not use it up.
+/// allowance. Only then is the spend recorded (whoever approves it): the
+/// limit caps what `threshold` badges can move, so a payment that would go
+/// over it, and so needs the large quorum, does not use it up.
 fn is_everyday(env: &Env, contexts: &Vec<Context>) -> bool {
     let me = env.current_contract_address();
     let today = env.ledger().timestamp() / DAY_SECS;
@@ -370,6 +413,27 @@ fn check_policy(threshold: u32, large_threshold: u32, members: u32) -> Result<()
         return Err(AccountError::BadThresholds);
     }
     Ok(())
+}
+
+fn badge_info(env: &Env, badge: &Address) -> BadgeInfo {
+    BadgeReader::new(env, badge).info()
+}
+
+/// A member must be a badge (anything else fails to answer `info`) that this
+/// org can recover and revoke.
+fn check_badge(env: &Env, org: &Address, badge: &Address) -> Result<(), AccountError> {
+    if badge_info(env, badge).org != *org {
+        return Err(AccountError::WrongOrg);
+    }
+    Ok(())
+}
+
+/// Members whose badge is not revoked.
+fn active(env: &Env, members: &Vec<Address>) -> u32 {
+    members
+        .iter()
+        .filter(|b| !badge_info(env, b).revoked)
+        .count() as u32
 }
 
 fn org(env: &Env) -> Address {
