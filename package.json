@@ -1,0 +1,21 @@
+{
+  "name": "lanyard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "cli",
+    "web"
+  ],
+  "scripts": {
+    "demo": "npm run demo -w cli --",
+    "status": "npm run status -w cli --",
+    "web": "npm run dev -w web",
+    "typecheck": "npm run typecheck -w cli && npm run typecheck -w web",
+    "build:web": "npm run build -w web",
+    "wasm": "node scripts/copy-wasm.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

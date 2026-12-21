@@ -1,0 +1,17 @@
+target/
+test_snapshots/
+node_modules/
+dist/
+.env
+.env.local
+.secrets/
+*.local.json
+*.log
+.DS_Store
+__pycache__/
+
+# local runs (each judge/dev run makes its own)
+deployments/last-run.json
+web/public/last-run.json
+build.log
+test.log

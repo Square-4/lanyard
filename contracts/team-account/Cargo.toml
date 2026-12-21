@@ -1,0 +1,16 @@
+[package]
+name = "lanyard-team-account"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "A Soroban account that holds team funds and approves spending by delegating to member badges (CAP-71), with a quorum and a daily limit."
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

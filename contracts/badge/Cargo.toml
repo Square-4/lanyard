@@ -1,0 +1,16 @@
+[package]
+name = "lanyard-badge"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "One badge per person: the address every Lanyard team account delegates to. It forwards auth to the person's current key."
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
