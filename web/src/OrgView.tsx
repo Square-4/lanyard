@@ -11,6 +11,7 @@ export interface Actions {
 
 /** "Bob's 2nd phone", from the public list of each person's keys. */
 function phoneName(d: Deployment, badge: BadgeState): string {
+  if (badge.key.startsWith('C')) return 'passkey';
   const n = (d.phones[badge.name] ?? []).indexOf(badge.key) + 1;
   return n === 0 ? 'key' : n === 1 ? 'first phone' : n === 2 ? 'second phone' : `phone no. ${n}`;
 }
