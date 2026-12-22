@@ -10,7 +10,20 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Org, RPC_URL, type Refused, type Sent, type Step, describe, explorerTx, toStep } from 'lanyard-sdk';
+import {
+  Org,
+  RPC_URL,
+  type Refused,
+  type Sent,
+  type Step,
+  approveRequest,
+  describe,
+  explorerTx,
+  requestPayment,
+  softwarePasskey,
+  submitRequest,
+  toStep,
+} from 'lanyard-sdk';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const publish = process.argv.includes('--publish');
@@ -77,6 +90,20 @@ async function main() {
     org.pay('ops', now('bob', 'dave'), 150),
   );
 
+  // On the live page this passkey is made by a phone and needs a fingerprint.
+  // Here it is a key of the same kind held by this script.
+  console.log('\nBob switches to a passkey, and approves from his own device');
+  const passkey = await softwarePasskey(org.data.payer, wasm('lanyard_passkey.wasm'));
+  await step('Bob moves his badge from a Stellar key to a passkey', 'Bob', 'ok', () => org.rotate('bob', passkey));
+  const { payer, vendor, accounts } = org.data;
+  const request = await requestPayment(accounts.ops, vendor.publicKey(), 120, now('dave'));
+  await step('Dave asks for 120 XLM from Ops and tries to send it before Bob approves', 'Dave', 'NotEnoughSigners', () =>
+    submitRequest(payer, request),
+  );
+  await step('Bob gets the request as a link, adds his approval and sends it', 'Dave + Bob', 'ok', async () =>
+    submitRequest(payer, await approveRequest(request, org.signer('bob'))),
+  );
+
   console.log('\nTwo admins try to take over a badge');
   await step("Alice and Bob start moving Carol's badge without asking her", 'Alice + Bob', 'ok', () =>
     org.startRecovery('carol', ['alice', 'bob']),
@@ -108,7 +135,7 @@ async function main() {
     `\nAll ${steps.length} steps went as expected: ${ok} transactions, ${steps.length - ok} refusals, ${secs} seconds.`,
   );
   console.log(`Written to deployments/${file}`);
-  if (!publish) console.log('See this org in the browser: npm run web, then open http://127.0.0.1:5173/?run=last');
+  if (!publish) console.log('See this org in the browser: npm run web, then open http://localhost:5173/?run=last');
 }
 
 main().catch((e) => {

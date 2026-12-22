@@ -1,6 +1,8 @@
 // Lists every ledger entry the reference deployment needs (contract
 // instances, contract code, daily-spend records, token balances) and shows how long each one
 // lives. Run: node scripts/keys.cjs [deployments/testnet.json]
+const { createHash } = require('crypto');
+const { readFileSync } = require('fs');
 const path = require('path');
 const sdk = require(path.join(__dirname, '../node_modules/@stellar/stellar-sdk'));
 const { xdr, Address } = sdk;
@@ -30,6 +32,12 @@ function allKeys() {
   }
   for (const [n, h] of Object.entries(dep.wasmHashes))
     out.push([`code ${n}`, xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(h, 'hex') }))]);
+  // People whose key is a passkey, which is a contract too.
+  for (const [n, keys] of Object.entries(dep.phones))
+    for (const id of keys) if (id.startsWith('C')) out.push([`passkey ${n}`, instance(id)]);
+  const passkeyWasm = readFileSync(path.join(__dirname, '../deployments/wasm/lanyard_passkey.wasm'));
+  const hash = createHash('sha256').update(passkeyWasm).digest();
+  out.push(['code passkey', xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }))]);
   return out;
 }
 

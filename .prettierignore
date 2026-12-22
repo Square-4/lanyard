@@ -1,0 +1,4 @@
+dist/
+deployments/
+web/public/
+test_snapshots/

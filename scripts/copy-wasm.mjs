@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const target = process.env.CARGO_TARGET_DIR ?? path.join(root, 'target');
 const out = path.join(root, 'deployments', 'wasm');
 mkdirSync(out, { recursive: true });
-for (const name of ['lanyard_badge.wasm', 'lanyard_team_account.wasm']) {
+for (const name of ['lanyard_badge.wasm', 'lanyard_passkey.wasm', 'lanyard_team_account.wasm']) {
   const src = path.join(target, 'wasm32v1-none', 'release', name);
   if (!existsSync(src)) {
     console.error(`missing ${src}: run \`stellar contract build\` first`);

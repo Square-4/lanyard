@@ -1,0 +1,17 @@
+[package]
+name = "lanyard-passkey"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "A Soroban account that is one passkey: a fingerprint or face on someone's own device. Used as the key behind a Lanyard badge."
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+p256 = { version = "0.13", features = ["ecdsa"] }

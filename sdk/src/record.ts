@@ -2,7 +2,7 @@
 // to deployments/*.json and the page shows. Addresses and hashes only.
 import { NAMES, LABELS, type Name, type Org, XLM } from './org.ts';
 import type { OrgIds } from './state.ts';
-import type { Refused, Sent } from './stellar.ts';
+import { type Refused, type Sent, keyAddress } from './stellar.ts';
 
 export interface Step {
   n: number;
@@ -46,13 +46,7 @@ export function describe(org: Org, lifecycle: Step[]): Deployment {
     badges: NAMES.map((n) => ({ name: n, label: LABELS[n], id: d.people[n].badge })),
     accounts: Object.entries(d.accounts).map(([name, id]) => ({ name, id })),
     phones: Object.fromEntries(
-      NAMES.map((n: Name) => [
-        n,
-        [...d.people[n].oldKeys]
-          .reverse()
-          .concat(d.people[n].key)
-          .map((k) => k.publicKey()),
-      ]),
+      NAMES.map((n: Name) => [n, [...d.people[n].oldKeys].reverse().concat(d.people[n].key).map(keyAddress)]),
     ),
     setupTx: d.setupTx,
     lifecycle,

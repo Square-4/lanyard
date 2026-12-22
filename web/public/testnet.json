@@ -1,76 +1,76 @@
 {
-  "createdAt": "2026-12-21T20:54:30.168Z",
+  "createdAt": "2026-12-22T05:34:59.325Z",
   "xlm": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "wasmHashes": {
     "badge": "5fa4bf31d1a4724b2cde6f967f22b184c3885f8cdaeeacb20c72a716e7ee2839",
     "teamAccount": "4f953415e62ad57c9704b1d1a49067d3f50dfd455f6577f276c26cc28eeebd3c"
   },
-  "payer": "GDU2PYHBTOPSMUO5WXKSUUYTLGJXQBL2J2CNXDP2O3QZGTKOLZHADBET",
-  "vendor": "GCNCNEH3A3MHM7UIM5ZDVMA642ERKJVZGY4R67LZCYWRV3TJCS6YP2YS",
+  "payer": "GCCVDNK623R62FSSJD2WVBQ47753D4SQPHTQHVTIVAUYRJ4DKPJKC5SA",
+  "vendor": "GAFEYO4PPG7WUGJMLGS2B3ZWWP3RJU5ZKYT56CCSJGFJJXIS3P4RKR4F",
   "badges": [
     {
       "name": "alice",
       "label": "Alice (finance)",
-      "id": "CAXUYAABM2YRWHLQR2TVSQU354XT2KI7MSLDPEMF7OBVXJSRJRC6QCJH"
+      "id": "CAGJFUFKO4BEJPY3SAXLWVPRP52P7QN64UVRGJCUAX3SSBBRN7FGAHHC"
     },
     {
       "name": "bob",
       "label": "Bob (engineering)",
-      "id": "CBMJSLB62Z27Z7H3T7A2EQZRIHMXO3ISDHSIPZYU5I72WO7CXLMK2ZSX"
+      "id": "CAXY5DX2CUXM3SEMPOEFUN6BS5SRSD6JHCCI6LW5WJCM6SZSAMUSA6ZP"
     },
     {
       "name": "carol",
       "label": "Carol (CEO)",
-      "id": "CAUVY6RI7B53EK6LVRGYEVUD2UOHDVX3CPJ64UIJGRAEYOXXHM6GZOC4"
+      "id": "CA6RQVRPHJXXOQBB2TOA5KO3TEUUTXCM6INGYEJLM4JDZ6FL75CUVEHR"
     },
     {
       "name": "dave",
       "label": "Dave (ops)",
-      "id": "CCYWRJQBAQPVKBQVASPSYVC2OL7F7NEGSOMDNQRX4PXWB3SBNKAR5IBO"
+      "id": "CB6MAIZ3OBLEILLEMJ426PW33FRWHNREPBX6X6OCGXYTAXPX7RMXN2P3"
     }
   ],
   "accounts": [
     {
       "name": "admin",
-      "id": "CCCEWWRAGIYU7N3ILNZ3Y7EJ577KTNTCXRPUTFHYTZFOQSDZMB3W7Q4Z"
+      "id": "CCQ4L4HG6E5LTM4CNGRACDINGQISICIRIGYXQDTE4MXNV4SPPJC7VDSR"
     },
     {
       "name": "ops",
-      "id": "CD6Z2PBYGCFSKGBV3MON33QJJXDOLA7URXKMVK3IX3ETJQQUYIXUVBB4"
+      "id": "CBHMZ6NFGKQ3MEB72OQWOBCR5JCDYQHAQOOWKRCGVYBS5VE5IEMBUUQF"
     },
     {
       "name": "payroll",
-      "id": "CCZSXZEJU45EMYTOR6Z6L3W52T43KEQEG3SMDJIRQAZF4GIAZY2LABBS"
+      "id": "CD7SGQXFGPNSDBP2S7VL7KG4MLZUGDROEC4B3224U2OCNLB6PYBJO42I"
     }
   ],
   "phones": {
     "alice": [
-      "GCE3WQ5WPJXK5CY47OLTWXD7D5BX4XRQPZIS7JRZHNSWCJDAU5I2JM33",
-      "GBTHPH6477DY6CT7VXC3LV7H6XEGBRZUTNVWPNOU26GORY7KZPAUY2W4"
+      "GBCLND42MWHVNFU47EJRNLKLAGK3QI6DBIOPQVXDLVCB6BYVDRGQ6GJY",
+      "GBOYN66AMPKCUGX4A253EUHFNV37PGWTO2SJVRILA2NU5QIAVMCBAW72"
     ],
     "bob": [
-      "GDHRY3XT2EE6V6EL2C6YV33RWVINI6QKESQBYQQADD7OAA6TFZPJSIJI",
-      "GAMVZKMUFMIOP567J323B2Y5QVA2KP3W7S5ALYKW5FAN6G4DE556F2AB"
+      "GCP6KSRYWLVSC37DBYE44SUDGXAQ2CMFIE2B4G7RGRUW4JGP77BMPMF3",
+      "GA7TBADVLFISVXTS2PJNAJZHNHEIQZW4WG6QT26WKRZY2GQCVOF5NCY4",
+      "CDS67AEOKYPUW35YORF5CW3IVNDPDHU5AKRTWTPNRZBCI2YXQYEWZSCU"
     ],
     "carol": [
-      "GDAIZFDE7I4WYG46SU6V5WLW7Q7E3SULQYUUV7TGPGQCE3AYMCF3IUQW"
+      "GDHPHQCUUYWEFGOQCK64PEKHTIMBRKJGXNMT4WBNHAJDHZQHKT6OYRAK"
     ],
     "dave": [
-      "GAAQ4KMQ3IS6YQNIY3XD7N2XHBRDZ5JUVWHOWFV3NMPRN4QT2UBOCFQH"
+      "GA6KLZY7DP7XNGCPIFMZQJEKIP35JGZLQOB6CDTVC7NQE7H36ENJSBHD"
     ]
   },
   "setupTx": {
-    "createAccounts": "962586869a03bf07b6377ae3aa05753069f5e5b95986c6c5a0da6b48b57740b1",
-    "upload_teamAccount": "ab70da78efe887d7e18eeff9e06bdc861272320a1c3d359517b1599b23465667",
-    "badge_alice": "51dbdd895dbb67705a4160d1779702f8a2b2a5340606c08827764e50335f5d7f",
-    "badge_bob": "6272bf1e9f83fe4a41201789d81409fc66e45bd163ad8a30e2c9e6915f68583e",
-    "badge_dave": "f832146a022488da79e6a6656de6e8d37a5650262b1c032b44c06cf17c1ea662",
-    "badge_carol": "bc71a68215974f329539504aa25a0c3a96f454beede220580e2adfcf9c25adf5",
-    "account_payroll": "391cd69a677ed42ddf0a4e008570aa876ea09555dcbeff4d3e6ce0e9bb85e432",
-    "account_ops": "1eceb8d0a008ea622d84f0473f1572dcab554b899e824d7fc359322002b95cd6",
-    "account_admin": "4fed5af0e08933427199e11cc4262f19bb320e6337da5acaa0e8f519f36e22eb",
-    "fund_ops": "36f42ac47a82d0a0bff4cf69ac2e9d2ff27d3e82988205b33c16030dcd0e9ad7",
-    "fund_payroll": "c2fd4c03c77c01b3de79af90956e7c0247a85400880769dc6782cc1a33cd924a"
+    "createAccounts": "bb23a4c72b566f57a0750305ae533869da814ab349ec0f534d30be5dcb03216e",
+    "badge_bob": "305d5f3149a59474467abc035548453e5fd624d5303885ae0865372255d37576",
+    "badge_alice": "8db8b3d7a3cef15dc4e1b023f3c626f1632019fa9c69915a43e2b0386b20b0de",
+    "badge_dave": "a5e3cd16685acaa8956ebaef592f6940b148492059ef2045d505b3d4cf004c22",
+    "badge_carol": "b4af5c12a6b3c432b8cedb19809c7caab3e5d59c4bbd19f12e8850c0cc1dbf81",
+    "account_payroll": "771c22823a2e16e940a9583aec1e83e72c17760d429a72d485b2a7d968f64cb5",
+    "account_admin": "65ac036a2429df8cd350bf1e558f442c5c5840220e3c614695501e2981a36911",
+    "account_ops": "8104d27c08171cf6269ba33ee69d332c1a3f5f13831ab76e33a9a8022a7800af",
+    "fund_ops": "5f214f5e170195070bac0f79d6f169704a69dfd5cdac68ae742bf23cb85ab8eb",
+    "fund_payroll": "86c0e79c4bdb4b1e0ff0e44754a8b2ad314ad5d6ff7884414bb1ea06e36c2863"
   },
   "lifecycle": [
     {
@@ -78,9 +78,9 @@
       "title": "Dave pays a 25 XLM bill from Ops on his own",
       "who": "Dave",
       "ok": true,
-      "hash": "34c796bad00d22077f54e5bec1d2bb6561f45ddad0c320e9137878d0fe750834",
-      "ledger": 6372564,
-      "at": "2026-12-21T20:54:34.692Z"
+      "hash": "9328f1582a290c53937142301912ba9aba99b22263ffe0468a0ad12503fc15b5",
+      "ledger": 6378810,
+      "at": "2026-12-22T05:35:04.567Z"
     },
     {
       "n": 2,
@@ -88,25 +88,25 @@
       "who": "Dave",
       "ok": false,
       "reason": "NotEnoughSigners",
-      "at": "2026-12-21T20:54:35.535Z"
+      "at": "2026-12-22T05:35:05.888Z"
     },
     {
       "n": 3,
       "title": "Dave pays 20 XLM from Payroll with the same badge",
       "who": "Dave",
       "ok": true,
-      "hash": "2dd57d51aa0e6a0174c058152305357cd77d4a16f0d0972c6f9564dbeb3ee55a",
-      "ledger": 6372565,
-      "at": "2026-12-21T20:54:40.739Z"
+      "hash": "ce5d691b4af7546ebd2eaf8dd1c5495f085bf199d2251ad474866ea78defd683",
+      "ledger": 6378811,
+      "at": "2026-12-22T05:35:09.699Z"
     },
     {
       "n": 4,
       "title": "Two admins start moving Bob's badge to a new phone",
       "who": "Alice + Carol",
       "ok": true,
-      "hash": "482869bd90f70f6fe8cbb3039da67edaa20c4c1f914bde592907f2291c27e351",
-      "ledger": 6372566,
-      "at": "2026-12-21T20:54:44.656Z"
+      "hash": "18a115cbeccac33cd337de8175c21aaae125dbcc3f47d4e458dc8a336d948080",
+      "ledger": 6378812,
+      "at": "2026-12-22T05:35:15.703Z"
     },
     {
       "n": 5,
@@ -114,7 +114,7 @@
       "who": "Bob's lost phone",
       "ok": false,
       "reason": "RecoveryPending",
-      "at": "2026-12-21T20:54:45.495Z"
+      "at": "2026-12-22T05:35:16.839Z"
     },
     {
       "n": 6,
@@ -122,25 +122,25 @@
       "who": "anyone",
       "ok": false,
       "reason": "TooEarly",
-      "at": "2026-12-21T20:54:46.019Z"
+      "at": "2026-12-22T05:35:17.160Z"
     },
     {
       "n": 7,
       "title": "Meanwhile Alice gets a new phone and moves her own badge to it",
       "who": "Alice",
       "ok": true,
-      "hash": "e7ad1e2320920bd150e35b52eb07daecd05a5f2bdee4f51a1bcb7b082f772507",
-      "ledger": 6372567,
-      "at": "2026-12-21T20:54:49.952Z"
+      "hash": "2d9211815de2608ed1d45d49751ebbb61243418b20899365a4038dfb5857421d",
+      "ledger": 6378814,
+      "at": "2026-12-22T05:35:25.011Z"
     },
     {
       "n": 8,
       "title": "The notice is over: Bob's badge moves to his new phone",
       "who": "anyone",
       "ok": true,
-      "hash": "49cb29fe50b632dbe936cc2990205e26f99777bc80218c6cd028aab8f1414408",
-      "ledger": 6372573,
-      "at": "2026-12-21T20:55:20.043Z"
+      "hash": "4f3c79e25735a9cc2ebaa9200132306937fb58a038f13ab26d13f14294f2e71d",
+      "ledger": 6378819,
+      "at": "2026-12-22T05:35:49.525Z"
     },
     {
       "n": 9,
@@ -148,95 +148,121 @@
       "who": "Bob's lost phone",
       "ok": false,
       "reason": "WrongKey",
-      "at": "2026-12-21T20:55:20.875Z"
+      "at": "2026-12-22T05:35:50.954Z"
     },
     {
       "n": 10,
       "title": "Bob's new phone pays 10 XLM from Ops, which nobody edited",
       "who": "Bob",
       "ok": true,
-      "hash": "c87d03d9f9405ab4ed4a3f2d474371793ce033068e5f4c1beb1022f0a8822f25",
-      "ledger": 6372574,
-      "at": "2026-12-21T20:55:24.835Z"
+      "hash": "cd71fbba503d6c8d95af9aac1dbdb3e3769f1d6ae9b635189ded871104b4cfb6",
+      "ledger": 6378820,
+      "at": "2026-12-22T05:35:55.520Z"
     },
     {
       "n": 11,
       "title": "Bob and Dave approve the 150 XLM payment together",
       "who": "Bob + Dave",
       "ok": true,
-      "hash": "d2348d496d330074fd0687e463aabc4a26a5c136911ca70fab8bc127e2a711d4",
-      "ledger": 6372575,
-      "at": "2026-12-21T20:55:30.082Z"
+      "hash": "92f499252f4601e8f3f1293715329b63fe38d98b1a6903581fae9776ae780551",
+      "ledger": 6378821,
+      "at": "2026-12-22T05:35:59.969Z"
     },
     {
       "n": 12,
-      "title": "Alice and Bob start moving Carol's badge without asking her",
-      "who": "Alice + Bob",
+      "title": "Bob moves his badge from a Stellar key to a passkey",
+      "who": "Bob",
       "ok": true,
-      "hash": "6550db6733c0a6d3ba09ab6ff3133005053b6385e9d2e95db1433b7940e24a80",
-      "ledger": 6372576,
-      "at": "2026-12-21T20:55:35.380Z"
+      "hash": "6f387c259008aaa5628dc9e9922d2899c767fa386a93dc2d65e78c3370aeab4d",
+      "ledger": 6378823,
+      "at": "2026-12-22T05:36:09.352Z"
     },
     {
       "n": 13,
-      "title": "Carol sees the notice and refuses, with the phone she still has",
-      "who": "Carol",
-      "ok": true,
-      "hash": "e0054abefb8c9ab993ebe745a2dc20eaa4d12e191ad2d5defa40501d180e82e8",
-      "ledger": 6372577,
-      "at": "2026-12-21T20:55:40.833Z"
+      "title": "Dave asks for 120 XLM from Ops and tries to send it before Bob approves",
+      "who": "Dave",
+      "ok": false,
+      "reason": "NotEnoughSigners",
+      "at": "2026-12-22T05:36:10.493Z"
     },
     {
       "n": 14,
-      "title": "Two admins revoke Dave's badge, once",
-      "who": "Alice + Carol",
+      "title": "Bob gets the request as a link, adds his approval and sends it",
+      "who": "Dave + Bob",
       "ok": true,
-      "hash": "6ee882c5dcc603143346f7e5b84f279d5758476d6869ac0042159cbdc44946db",
-      "ledger": 6372578,
-      "at": "2026-12-21T20:55:46.197Z"
+      "hash": "a1c393fb723e7f5a06a343b6961662aa3714286bb76898e630b27d01a786471e",
+      "ledger": 6378824,
+      "at": "2026-12-22T05:36:14.365Z"
     },
     {
       "n": 15,
+      "title": "Alice and Bob start moving Carol's badge without asking her",
+      "who": "Alice + Bob",
+      "ok": true,
+      "hash": "6685028db0ce3c9e5d844e6c25269513f6cacbb775c49438ab451d8b5c5a0889",
+      "ledger": 6378826,
+      "at": "2026-12-22T05:36:25.035Z"
+    },
+    {
+      "n": 16,
+      "title": "Carol sees the notice and refuses, with the phone she still has",
+      "who": "Carol",
+      "ok": true,
+      "hash": "78453e1e1c124b228f207ce84259744a70c82be66815dbe432c1e1f70455a163",
+      "ledger": 6378827,
+      "at": "2026-12-22T05:36:30.136Z"
+    },
+    {
+      "n": 17,
+      "title": "Two admins revoke Dave's badge, once",
+      "who": "Alice + Carol",
+      "ok": true,
+      "hash": "5a2be1c201b17718adedd44db6ff1f69e5acdcff257304399ac9bb75fa6987d2",
+      "ledger": 6378828,
+      "at": "2026-12-22T05:36:35.264Z"
+    },
+    {
+      "n": 18,
       "title": "Dave tries to pay from Ops",
       "who": "Dave",
       "ok": false,
       "reason": "Revoked",
-      "at": "2026-12-21T20:55:47.096Z"
+      "at": "2026-12-22T05:36:36.558Z"
     },
     {
-      "n": 16,
+      "n": 19,
       "title": "Dave tries to pay from Payroll",
       "who": "Dave",
       "ok": false,
       "reason": "Revoked",
-      "at": "2026-12-21T20:55:47.937Z"
+      "at": "2026-12-22T05:36:37.526Z"
     },
     {
-      "n": 17,
+      "n": 20,
       "title": "The admins put Carol on Payroll in his place",
       "who": "Alice + Bob",
       "ok": true,
-      "hash": "1862a352582a84535657c2ffee6d59fccf86fe03c9a31b4be340565f189ccf9f",
-      "ledger": 6372580,
-      "at": "2026-12-21T20:55:54.819Z"
+      "hash": "8e080fd08cfa96a4d67b7d862ad9b8871540e5fc2d6f4dceac2ca889998a3aee",
+      "ledger": 6378830,
+      "at": "2026-12-22T05:36:45.187Z"
     },
     {
-      "n": 18,
+      "n": 21,
       "title": "The admins take Dave off Payroll",
       "who": "Alice + Bob",
       "ok": true,
-      "hash": "57572f96110c28781cb4f86f6d19f706cea5d568c7cd43a95ad83887e547db43",
-      "ledger": 6372581,
-      "at": "2026-12-21T20:56:00.000Z"
+      "hash": "0778453da91d03254429bf9fdabec14cbfdf63b30554a983aa424cc5ca1ef1e3",
+      "ledger": 6378831,
+      "at": "2026-12-22T05:36:49.784Z"
     },
     {
-      "n": 19,
+      "n": 22,
       "title": "Alice and Carol pay a 150 XLM invoice from Payroll",
       "who": "Alice + Carol",
       "ok": true,
-      "hash": "24a9ebd5582e0f1d2abbb5a525310e7a3a95780cf5dde1a54df128a675bc9c46",
-      "ledger": 6372582,
-      "at": "2026-12-21T20:56:05.210Z"
+      "hash": "ee187c6cf70f54dbc62d56cf10325880316a1de4bc059376a9836daae234e914",
+      "ledger": 6378832,
+      "at": "2026-12-22T05:36:55.535Z"
     }
   ]
 }

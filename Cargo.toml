@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["contracts/badge", "contracts/team-account"]
+members = ["contracts/badge", "contracts/passkey", "contracts/team-account"]
 
 [workspace.dependencies]
 soroban-sdk = "30.0.0"

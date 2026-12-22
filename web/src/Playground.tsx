@@ -1,6 +1,7 @@
 // "Try it": the visitor opens an org of their own on Testnet and runs it.
 // The keys are made in this tab and live only in its memory. No wallet.
 import { useEffect, useRef, useState } from 'react';
+import { Keypair } from '@stellar/stellar-sdk';
 import {
   type AccountName,
   type AccountState,
@@ -15,21 +16,24 @@ import {
   type Signer,
   type Step,
   describe,
+  paidIn,
   readOrg,
+  requestPayment,
   toStep,
+  txInLedger,
 } from 'lanyard-sdk';
 import badgeWasm from '../../deployments/wasm/lanyard_badge.wasm?url';
 import teamAccountWasm from '../../deployments/wasm/lanyard_team_account.wasm?url';
 import { OrgView, StepResult } from './OrgView';
+import { Share } from './Share';
+import { approveLink, inviteLink } from './device';
+import { bytes, cap, message } from './ui';
 
 /** Seconds of notice before a recovery takes effect. Long enough to see it. */
 const RECOVERY_DELAY = 45;
 const ADMINS: Name[] = ['alice', 'bob', 'carol'];
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const list = (names: string[]) => names.map(cap).join(' + ');
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const bytes = async (url: string) => new Uint8Array(await (await fetch(url)).arrayBuffer());
 
 /** Something to do with the org: a line for the log, and the call itself. */
 interface Task {
@@ -59,7 +63,14 @@ const pay = (from: AccountName, amount: number, who: string, signers: (o: Org) =
 /** The phone Bob lost: his key until the recovery finishes, his old one after. */
 const lostPhone = (o: Org): Signer => (o.data.people.bob.oldKeys.length ? o.oldPhone('bob') : o.signer('bob'));
 
-const TOUR: { text: string; task: Task }[] = [
+interface Stop {
+  text: string;
+  task: Task;
+  /** Needs Bob's own key, so it can't run here once his badge is on a real phone. */
+  bobsKey?: boolean;
+}
+
+const TOUR: Stop[] = [
   {
     text: 'Dave pays a 25 XLM bill alone. It is within the daily limit.',
     task: pay('ops', 25, 'Dave', (o) => [o.signer('dave')]),
@@ -76,6 +87,7 @@ const TOUR: { text: string; task: Task }[] = [
   {
     text: "The lost phone tries to pay. Bob's badge is already paused.",
     task: pay('ops', 10, "Bob's lost phone", (o) => [lostPhone(o)]),
+    bobsKey: true,
   },
   {
     text: `When the ${RECOVERY_DELAY} seconds of notice are over, the badge moves to Bob's new phone.`,
@@ -89,6 +101,7 @@ const TOUR: { text: string; task: Task }[] = [
   {
     text: "Bob's new phone and Dave approve the 150 XLM together. Nobody has edited Ops.",
     task: pay('ops', 150, 'Bob + Dave', (o) => [o.signer('bob'), o.signer('dave')]),
+    bobsKey: true,
   },
   {
     text: 'Dave leaves. Two admins revoke one badge.',
@@ -101,14 +114,77 @@ const TOUR: { text: string; task: Task }[] = [
   },
 ];
 
+interface Waiting {
+  title: string;
+  who: string;
+  account: string;
+  request: string;
+}
+
 export default function Playground() {
   const [org, setOrg] = useState<Org | null>(null);
   const [state, setState] = useState<OrgState | null>(null);
   const [progress, setProgress] = useState<string[]>([]);
   const [steps, setSteps] = useState<Step[]>([]);
-  const [tour, setTour] = useState<Record<number, Step>>({});
+  const [tour, setTour] = useState<Record<number, Step | 'skipped'>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The link that lets someone be Bob on their own phone, once asked for. */
+  const [invite, setInvite] = useState<string | null>(null);
+  /** A payment waiting for approval on another device. */
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
+  /** The code is off the screen. Its link still works, so keep watching. */
+  const [hidden, setHidden] = useState(false);
+
+  // Other devices act on this org too, so keep an eye on it while they can.
+  const elsewhere = org?.isElsewhere('bob') ?? false;
+  const watch = org !== null && busy === null && (invite !== null || elsewhere);
+  useEffect(() => {
+    if (!org || !watch) return;
+    let stopped = false;
+    const look = async () => {
+      const now = await readOrg(describe(org, []));
+      const ledger = waiting && (await paidIn(waiting.request));
+      const hash = waiting && ledger && (await txInLedger(waiting.account, ledger));
+      if (stopped) return;
+      if (org.noticeKey('bob', now.badges.find((b) => b.name === 'bob')!.key)) setInvite(null);
+      if (waiting && ledger && hash) {
+        setSteps((s) => [...s, toStep(s.length + 1, waiting.title, waiting.who, { ok: true, hash, ledger })]);
+        setWaiting(null);
+      }
+      setState(now);
+    };
+    // A failed look is not worth a message: the next one is seconds away.
+    const timer = setInterval(() => void look().catch(() => {}), 4000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [org, watch, waiting]);
+
+  /** Sign with the keys that are here and leave the rest to other devices. */
+  async function ask(from: AccountName, amount: number, here: Signer[], who: string) {
+    if (!org || busy) return;
+    setError(null);
+    setBusy('Preparing the request');
+    try {
+      const account = org.data.accounts[from];
+      const request = await requestPayment(account, org.data.vendor.publicKey(), amount, here);
+      setHidden(false);
+      setWaiting({ title: `Pay ${amount} XLM from ${cap(from)}`, who, account, request });
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Dave asks for more than one person may pay. Alone, Bob gets a small one. */
+  function askBob() {
+    const dave = state?.badges.find((b) => b.name === 'dave');
+    const together = dave && !dave.revoked && !dave.pending;
+    void (together ? ask('ops', 150, [org!.signer('dave')], 'Dave + Bob') : ask('ops', 40, [], 'Bob'));
+  }
 
   async function open() {
     setError(null);
@@ -138,7 +214,9 @@ export default function Playground() {
       const step = toStep(steps.length + 1, task.title, task.who, await task.run(org));
       setSteps((s) => [...s, step]);
       if (tourIndex !== undefined) setTour((t) => ({ ...t, [tourIndex]: step }));
-      setState(await readOrg(describe(org, [])));
+      const now = await readOrg(describe(org, []));
+      org.noticeKey('bob', now.badges.find((b) => b.name === 'bob')!.key);
+      setState(now);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -149,9 +227,23 @@ export default function Playground() {
   if (!org || !state) return <Start busy={busy !== null} progress={progress} error={error} onOpen={open} />;
 
   const last = steps.at(-1);
-  const next = TOUR.findIndex((_, i) => !tour[i]);
+  const next = TOUR.findIndex((_, i) => !(i in tour));
+  const bob = state.badges.find((b) => b.name === 'bob')!;
   return (
     <>
+      <RealPhone
+        bob={bob}
+        elsewhere={elsewhere}
+        invite={hidden ? null : invite}
+        waiting={hidden ? null : waiting}
+        busy={busy !== null}
+        onInvite={() => {
+          setInvite(inviteLink(org, 'bob'));
+          setHidden(false);
+        }}
+        onAsk={askBob}
+        onHide={() => setHidden(true)}
+      />
       <section className="try">
         <div className="tour">
           <h2>A tour, one click at a time</h2>
@@ -160,13 +252,18 @@ export default function Playground() {
               <li key={t.text} className={i === next ? 'is-next' : ''}>
                 <span>
                   {t.text}
-                  {tour[i] && (
+                  {i in tour && (
                     <span className="tour-result">
-                      <StepResult step={tour[i]} />
+                      {tour[i] === 'skipped' ? <span className="small">skipped</span> : <StepResult step={tour[i]} />}
                     </span>
                   )}
                 </span>
-                {i === next && (
+                {i === next && t.bobsKey && elsewhere && (
+                  <button onClick={() => setTour((done) => ({ ...done, [i]: 'skipped' }))}>
+                    Try it on the phone, then go on
+                  </button>
+                )}
+                {i === next && !(t.bobsKey && elsewhere) && (
                   <button className="primary" disabled={busy !== null} onClick={() => run(t.task, i)}>
                     Do it
                   </button>
@@ -181,7 +278,7 @@ export default function Playground() {
             </p>
           )}
         </div>
-        <PayForm org={org} busy={busy !== null} onPay={run} />
+        <PayForm org={org} busy={busy !== null} onPay={run} onAsk={ask} />
       </section>
 
       <OrgView
@@ -189,7 +286,7 @@ export default function Playground() {
         state={state}
         newestFirst
         actions={{
-          person: (b) => <PersonActions badge={b} state={state} busy={busy !== null} onRun={run} />,
+          person: (b) => <PersonActions badge={b} org={org} state={state} busy={busy !== null} onRun={run} />,
           account: (a) => <MemberActions account={a} state={state} busy={busy !== null} onRun={run} />,
         }}
       />
@@ -246,16 +343,83 @@ function Start(p: { busy: boolean; progress: string[]; error: string | null; onO
   );
 }
 
-function PayForm({ org, busy, onPay }: { org: Org; busy: boolean; onPay: (t: Task) => void }) {
+interface RealPhoneProps {
+  bob: BadgeState;
+  elsewhere: boolean;
+  invite: string | null;
+  waiting: Waiting | null;
+  busy: boolean;
+  onInvite: () => void;
+  onAsk: () => void;
+  onHide: () => void;
+}
+
+/** Take Bob's badge out of this tab and onto a real phone, and approve there. */
+function RealPhone({ bob, elsewhere, invite, waiting, busy, onInvite, onAsk, onHide }: RealPhoneProps) {
+  const link = waiting ? approveLink(waiting.request) : invite;
+  const usable = !bob.revoked && bob.pending === null;
+  return (
+    <section className="real-phone">
+      <div>
+        <h2>With a real phone</h2>
+        {waiting ? (
+          <>
+            <p className="lead">{waiting.title}: waiting for Bob</p>
+            <p>Scan this with the phone that has Bob's badge, and approve it there. This page notices when it is paid.</p>
+          </>
+        ) : elsewhere ? (
+          <>
+            <p className="lead">Bob's badge is on your phone now.</p>
+            <p>
+              Ask for a payment and approve it there. Or press <b>Lost phone</b> on Bob below, as if the admins wanted his badge,
+              and refuse on the phone.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="lead">Be Bob on your own phone.</p>
+            <p>
+              {invite
+                ? 'Scan the code with your phone. It works once: taking the badge replaces the key in the link.'
+                : 'Scan a code, and approve payments with your fingerprint or face. No app, no wallet.'}
+            </p>
+          </>
+        )}
+        {link ? (
+          <button onClick={onHide}>Hide the code</button>
+        ) : (
+          <button className="primary" disabled={busy || !usable} onClick={elsewhere ? onAsk : onInvite}>
+            {elsewhere ? 'Ask Bob to approve a payment' : 'Show the code'}
+          </button>
+        )}
+      </div>
+      {link && <Share key={link} link={link} what={waiting ? 'A payment to approve' : "Take Bob's badge"} />}
+    </section>
+  );
+}
+
+interface PayFormProps {
+  org: Org;
+  busy: boolean;
+  onPay: (t: Task) => void;
+  onAsk: (from: AccountName, amount: number, here: Signer[], who: string) => void;
+}
+
+function PayForm({ org, busy, onPay, onAsk }: PayFormProps) {
   const [from, setFrom] = useState<AccountName>('ops');
   const [amount, setAmount] = useState('40');
   // Who signs, and with which of their phones (0 is today's).
   const [signing, setSigning] = useState<Partial<Record<Name, number>>>({ bob: 0 });
   const value = Number(amount);
   const names = NAMES.filter((n) => signing[n] !== undefined);
+  const away = names.filter((n) => !signing[n] && org.isElsewhere(n));
 
   const submit = () => {
     const who = names.map((n) => (signing[n] ? `${cap(n)}'s old phone` : cap(n))).join(' + ');
+    if (away.length > 0) {
+      const here = names.filter((n) => !away.includes(n)).map((n) => org.signer(n));
+      return onAsk(from, value, here, who);
+    }
     onPay(
       pay(from, value, who, (o) =>
         names.map((n) => {
@@ -297,6 +461,7 @@ function PayForm({ org, busy, onPay }: { org: Org; busy: boolean; onPay: (t: Tas
                 onChange={(e) => setSigning((s) => ({ ...s, [n]: e.target.checked ? 0 : undefined }))}
               />
               {LABELS[n]}
+              {org.isElsewhere(n) && ', on their phone'}
             </label>
             {signing[n] !== undefined && org.data.people[n].oldKeys.length > 0 && (
               <select
@@ -305,17 +470,22 @@ function PayForm({ org, busy, onPay }: { org: Org; busy: boolean; onPay: (t: Tas
                 onChange={(e) => setSigning((s) => ({ ...s, [n]: Number(e.target.value) }))}
               >
                 <option value={0}>current phone</option>
-                {org.data.people[n].oldKeys.map((k, i) => (
-                  <option key={k.publicKey()} value={i + 1}>
-                    {i === 0 ? 'previous phone' : `phone before that (${i + 1})`}
-                  </option>
-                ))}
+                {org.data.people[n].oldKeys.map(
+                  (k, i) =>
+                    k instanceof Keypair && (
+                      <option key={k.publicKey()} value={i + 1}>
+                        {i === 0 ? 'previous phone' : `phone before that (${i + 1})`}
+                      </option>
+                    ),
+                )}
               </select>
             )}
           </div>
         ))}
       </fieldset>
-      <button disabled={busy || names.length === 0 || !(value > 0)}>Sign and pay the vendor</button>
+      <button disabled={busy || names.length === 0 || !(value > 0)}>
+        {away.length > 0 ? 'Ask for approval' : 'Sign and pay the vendor'}
+      </button>
     </form>
   );
 }
@@ -326,7 +496,7 @@ interface ActionProps {
   onRun: (t: Task) => void;
 }
 
-function PersonActions({ badge, state, busy, onRun }: ActionProps & { badge: BadgeState }) {
+function PersonActions({ badge, org, state, busy, onRun }: ActionProps & { badge: BadgeState; org: Org }) {
   const now = useNow(badge.pending !== null);
   const name = badge.name as Name;
   if (badge.revoked) return <span className="small">Final. There is no un-revoke.</span>;
@@ -334,6 +504,7 @@ function PersonActions({ badge, state, busy, onRun }: ActionProps & { badge: Bad
   const by = list(admins);
   const off = busy || admins.length < 2;
   const whose = `${cap(name)}'s`;
+  const away = org.isElsewhere(name);
   const revoke = (
     <button
       disabled={off}
@@ -354,7 +525,8 @@ function PersonActions({ badge, state, busy, onRun }: ActionProps & { badge: Bad
           Finish{left > 0 ? ` (in ${left} s)` : ''}
         </button>
         <button
-          disabled={busy}
+          disabled={busy || away}
+          title={away ? `${cap(name)} can refuse on their own phone` : undefined}
           onClick={() =>
             onRun({ title: `Refuse the recovery of ${whose} badge`, who: cap(name), run: (o) => o.cancelRecovery(name) })
           }
@@ -368,8 +540,8 @@ function PersonActions({ badge, state, busy, onRun }: ActionProps & { badge: Bad
   return (
     <>
       <button
-        disabled={busy}
-        title={`Signed by ${cap(name)}'s current phone and the new one`}
+        disabled={busy || away}
+        title={away ? 'The badge is on their own phone' : `Signed by ${cap(name)}'s current phone and the new one`}
         onClick={() => onRun({ title: `Move ${whose} badge to a new phone`, who: cap(name), run: (o) => o.rotate(name) })}
       >
         New phone

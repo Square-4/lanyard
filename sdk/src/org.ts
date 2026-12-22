@@ -2,20 +2,26 @@
 // and two team accounts with money in them. `Org.create` deploys a fresh one;
 // the methods are the things people do with it. The CLI demo and the live
 // page both run on this file.
-import { Address, Asset, BASE_FEE, Keypair, Operation, TransactionBuilder, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import { Asset, BASE_FEE, Keypair, Operation, TransactionBuilder, type xdr } from '@stellar/stellar-sdk';
+import { cancelRecovery, payFrom, rotateBadge, toStroops } from './actions.ts';
+import { deployContract, newSalt, uploadOnce } from './deploy.ts';
+import { addr, bytes, fromHex, i128, str, u32, u64, vec } from './scval.ts';
 import {
   type Approval,
+  type Key,
   PASSPHRASE,
   type Refused,
   type Sent,
+  type Signer,
   friendbot,
   invoke,
+  keyAddress,
+  must,
   predictContractId,
   read,
   send,
   server,
   sleep,
-  submitOp,
   waitFor,
 } from './stellar.ts';
 import { readOrg } from './state.ts';
@@ -35,17 +41,11 @@ export const LABELS: Record<Name, string> = {
 export interface Person {
   badge: string;
   /** The phone (key) the person holds today. */
-  key: Keypair;
+  key: Key;
   /** Earlier phones, newest first: lost, stolen or replaced. */
-  oldKeys: Keypair[];
+  oldKeys: Key[];
   /** The new phone, while a recovery to it is under way. */
   nextKey?: Keypair;
-}
-
-/** One approval: a badge, and the key that signs under it. */
-export interface Signer {
-  badge: string;
-  key: Keypair;
 }
 
 export interface WasmHashes {
@@ -63,34 +63,6 @@ export interface OrgData {
   /** Funded G accounts, ready to be someone's next phone. */
   spares: Keypair[];
   setupTx: Record<string, string>;
-}
-
-const addr = (a: string) => new Address(a).toScVal();
-const u32 = (n: number) => nativeToScVal(n, { type: 'u32' });
-const u64 = (n: number) => nativeToScVal(n, { type: 'u64' });
-const i128 = (n: bigint) => nativeToScVal(n, { type: 'i128' });
-const bytes = (b: Uint8Array) => nativeToScVal(b, { type: 'bytes' });
-const str = (s: string) => nativeToScVal(s, { type: 'string' });
-const vec = (v: xdr.ScVal[]) => xdr.ScVal.scvVec(v);
-const salt = () => crypto.getRandomValues(new Uint8Array(32));
-const fromHex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));
-
-export const toStroops = (xlm: number) => BigInt(Math.round(xlm * 1e7));
-
-function must(r: Sent | Refused, what: string): string {
-  if (!r.ok) throw new Error(`${what} failed: ${r.reason}\n${r.detail}`);
-  return r.hash;
-}
-
-async function sha256(code: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', code as Uint8Array<ArrayBuffer>);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function isCodeLive(hash: string): Promise<boolean> {
-  const key = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: fromHex(hash) }));
-  const { entries, latestLedger } = await server.getLedgerEntries(key);
-  return (entries[0]?.liveUntilLedgerSeq ?? 0) > latestLedger;
 }
 
 /** Create and fund several G accounts in one transaction. */
@@ -145,30 +117,25 @@ export class Org {
     );
 
     onProgress('Making sure the contract code is on Testnet');
-    const hashes: WasmHashes = { badge: await sha256(wasm.badge), teamAccount: await sha256(wasm.teamAccount) };
+    const hashes = {} as WasmHashes;
     for (const name of ['badge', 'teamAccount'] as const) {
-      if (await isCodeLive(hashes[name])) continue;
-      const r = await submitOp(payer, Operation.uploadContractWasm({ wasm: wasm[name] }));
-      setupTx[`upload_${name}`] = must(r, `upload ${name}`);
+      const code = await uploadOnce(payer, wasm[name]);
+      hashes[name] = code.hash;
+      if (code.tx) setupTx[`upload_${name}`] = code.tx;
     }
 
     // Each contract is deployed from a different G account, so the network can
     // take them in the same ledger instead of one after another.
-    const deploy = async (from: Keypair, name: string, wasmHash: string, args: xdr.ScVal[], s = salt()) => {
-      const op = Operation.createCustomContract({
-        address: new Address(from.publicKey()),
-        wasmHash: fromHex(wasmHash),
-        salt: s,
-        constructorArgs: args,
-      });
-      setupTx[name] = must(await submitOp(from, op), `deploy ${name}`);
-      return predictContractId(from.publicKey(), s);
+    const deploy = async (from: Keypair, name: string, wasmHash: string, args: xdr.ScVal[], salt = newSalt()) => {
+      const { id, tx } = await deployContract(from, wasmHash, args, salt);
+      setupTx[name] = tx;
+      return id;
     };
 
     // The admin account is the org of every badge and every account, itself
     // included. Its address follows from (deployer, salt), so badges can name
     // it before it exists.
-    const adminSalt = salt();
+    const adminSalt = newSalt();
     const admin = predictContractId(phones.alice.publicKey(), adminSalt);
 
     onProgress('Deploying one badge per person');
@@ -250,28 +217,33 @@ export class Org {
   }
 
   pay(from: AccountName, approvers: Signer[], xlm: number): Promise<Sent | Refused> {
-    const account = this.data.accounts[from];
-    const args = [addr(account), addr(this.data.vendor.publicKey()), i128(toStroops(xlm))];
-    return invoke(this.data.payer, XLM, 'transfer', args, [{ kind: 'team', account, badges: approvers }]);
+    return payFrom(this.data.payer, this.data.accounts[from], this.data.vendor.publicKey(), xlm, approvers);
   }
 
-  /** The person moves their own badge to a new phone. */
-  async rotate(name: Name): Promise<Sent | Refused> {
+  /** The person moves their own badge to a new phone, or to a key they give. */
+  async rotate(name: Name, to?: Key): Promise<Sent | Refused> {
     const p = this.data.people[name];
-    const next = await this.newPhone();
-    const r = await invoke(
-      this.data.payer,
-      p.badge,
-      'rotate',
-      [addr(next.publicKey())],
-      [
-        { kind: 'badge', badge: p.badge, key: p.key },
-        { kind: 'key', key: next },
-      ],
-    );
+    const next = to ?? (await this.newPhone());
+    const r = await rotateBadge(this.data.payer, p, next);
     if (r.ok) this.moveTo(p, next);
-    else this.data.spares.push(next);
+    else if (next instanceof Keypair && !to) this.data.spares.push(next);
     return r;
+  }
+
+  /** A person may have taken their badge to a device of their own. Its key is
+   *  not here then, and approvals by them have to come from that device.
+   *  Returns true if `address`, the badge's key on chain, was news. */
+  noticeKey(name: Name, address: string): boolean {
+    const p = this.data.people[name];
+    // A node that is a ledger behind can still report an earlier key.
+    if ([p.key, ...p.oldKeys, ...(p.nextKey ? [p.nextKey] : [])].some((k) => keyAddress(k) === address)) return false;
+    const sign = () => Promise.reject(new Error(`${LABELS[name]} approves on their own phone`));
+    this.moveTo(p, { address, sign });
+    return true;
+  }
+
+  isElsewhere(name: Name): boolean {
+    return !(this.data.people[name].key instanceof Keypair);
   }
 
   /** The admins start moving a badge to a new phone. The badge pauses now;
@@ -305,10 +277,8 @@ export class Org {
   /** The person refuses a recovery, with the phone they still hold. */
   async cancelRecovery(name: Name): Promise<Sent | Refused> {
     const p = this.data.people[name];
-    // The refusal names the recovery it is for, so it can't be reused later.
     const pending = await read<{ ready_at: bigint } | undefined>(p.badge, 'pending_recovery');
-    const args = [u64(Number(pending?.ready_at ?? 0n))];
-    const r = await invoke(this.data.payer, p.badge, 'cancel_recovery', args, [{ kind: 'badge', badge: p.badge, key: p.key }]);
+    const r = await cancelRecovery(this.data.payer, p, Number(pending?.ready_at ?? 0n));
     if (r.ok) p.nextKey = undefined;
     return r;
   }
@@ -349,7 +319,7 @@ export class Org {
     return key;
   }
 
-  private moveTo(p: Person, next: Keypair) {
+  private moveTo(p: Person, next: Key) {
     p.oldKeys.unshift(p.key);
     p.key = next;
     p.nextKey = undefined;

@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "demo": "tsx src/demo.ts",
+    "demo:openzeppelin": "tsx src/openzeppelin.ts",
     "status": "tsx src/status.ts",
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0",
     "lanyard-sdk": "*"
   },
   "devDependencies": {

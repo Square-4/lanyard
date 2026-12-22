@@ -35,6 +35,9 @@ jobs:
         run: cargo test --workspace
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Build the OpenZeppelin example
+        run: stellar contract build
+        working-directory: examples/openzeppelin
 
   typescript:
     name: CLI typecheck + web build

@@ -508,7 +508,90 @@ input[type='number'] {
   }
 }
 
+.real-phone {
+  display: flex;
+  gap: 28px;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--strap);
+  padding: 4px 20px 18px;
+  margin-bottom: 18px;
+}
+
+.real-phone > div:first-child {
+  max-width: 520px;
+}
+
+.real-phone h2 {
+  margin-top: 14px;
+}
+
+.lead {
+  font-size: 19px;
+  margin: 0;
+}
+
+.share {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.share svg {
+  width: 360px;
+  max-width: 100%;
+}
+
+.phone {
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+.phone .big {
+  width: 100%;
+  padding: 14px;
+}
+
+.phone dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+}
+
+.phone dt {
+  color: var(--muted);
+}
+
+.phone dd {
+  margin: 0;
+}
+
+.address {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.plain {
+  list-style: none;
+  padding: 0;
+}
+
+.done {
+  color: var(--good);
+}
+
+.ask {
+  margin-bottom: 24px;
+}
+
 @media (max-width: 820px) {
+  .real-phone {
+    flex-direction: column;
+    align-items: stretch;
+  }
   .try {
     grid-template-columns: 1fr;
   }

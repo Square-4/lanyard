@@ -24,14 +24,30 @@ export const RPC_URL = 'https://soroban-testnet.stellar.org';
 export const PASSPHRASE = Networks.TESTNET;
 export const server = new rpc.Server(RPC_URL);
 
+/** A passkey: an account contract, and a device that signs for it. */
+export interface Passkey {
+  address: string;
+  /** Sign a 32-byte payload; resolves to the contract's `Signature` value. */
+  sign(payload: Uint8Array): Promise<xdr.ScVal>;
+}
+/** What a badge forwards to: a plain Stellar key or a passkey. */
+export type Key = Keypair | Passkey;
+export const keyAddress = (k: Key): string => (k instanceof Keypair ? k.publicKey() : k.address);
+
+/** One approval: a badge, and the key that signs under it. */
+export interface Signer {
+  badge: string;
+  key: Key;
+}
+
 /** Who approves for one address that the call needs authorization from. */
 export type Approval =
   /** A Lanyard team account: these badges approve, each through its person's key. */
-  | { kind: 'team'; account: string; badges: { badge: string; key: Keypair }[] }
+  | { kind: 'team'; account: string; badges: Signer[] }
   /** A badge approving for itself (rotate): its current key signs. */
-  | { kind: 'badge'; badge: string; key: Keypair }
-  /** A plain G account (e.g. the new key in rotate/recover). */
-  | { kind: 'key'; key: Keypair };
+  | { kind: 'badge'; badge: string; key: Key }
+  /** The key for itself (e.g. the new key in rotate/recover). */
+  | { kind: 'key'; key: Key };
 
 export interface Sent {
   ok: true;
@@ -67,7 +83,16 @@ export const ERRORS: Record<number, string> = {
   106: 'NoRecovery',
   107: 'TooEarly',
   108: 'BadDelay',
+  201: 'NotVerified',
+  202: 'WrongChallenge',
+  203: 'BadAuthData',
 };
+
+/** The transaction's hash, or an error if it was refused. */
+export function must(r: Sent | Refused, what: string): string {
+  if (!r.ok) throw new Error(`${what} failed: ${r.reason}\n${r.detail}`);
+  return r.hash;
+}
 
 /** Contract error codes recorded in a failed simulation's diagnostic events. */
 function contractCodes(events: xdr.DiagnosticEvent[] = []): number[] {
@@ -93,7 +118,9 @@ export function decodeRefusal(text: string, events?: xdr.DiagnosticEvent[]): Ref
       ? (ERRORS[code] ?? `Error(Contract, #${code})`)
       : /Auth, InvalidAction/.test(text)
         ? 'AuthRefused'
-        : 'Failed';
+        : /Auth, ExistingValue/.test(text)
+          ? 'AlreadyUsed'
+          : 'Failed';
   return { ok: false, reason, code, detail: text.slice(0, 600) };
 }
 
@@ -102,6 +129,13 @@ function credAddress(entry: xdr.SorobanAuthorizationEntry): string | null {
   if (c.type === 'sorobanCredentialsAddress') return Address.fromScAddress(c.address.address).toString();
   if (c.type === 'sorobanCredentialsAddressV2') return Address.fromScAddress(c.addressV2.address).toString();
   return null; // source-account credentials: covered by the tx signature
+}
+
+/** Put `key`'s signature on its node of the entry. */
+export function signAs(entry: xdr.SorobanAuthorizationEntry, key: Key, validUntil: number) {
+  const signer =
+    key instanceof Keypair ? key : async (_: unknown, payload: Uint8Array) => ({ signatureScVal: await key.sign(payload) });
+  return authorizeEntry(entry, signer, validUntil, PASSPHRASE, keyAddress(key));
 }
 
 async function signEntries(
@@ -117,28 +151,57 @@ async function signEntries(
       continue;
     }
     const a = approvals.find((x) =>
-      x.kind === 'team' ? x.account === who : x.kind === 'badge' ? x.badge === who : x.key.publicKey() === who,
+      x.kind === 'team' ? x.account === who : x.kind === 'badge' ? x.badge === who : keyAddress(x.key) === who,
     );
     if (!a) throw new Error(`no approval given for ${who}`);
     if (a.kind === 'key') {
-      out.push(await authorizeEntry(entry, a.key, validUntil, PASSPHRASE));
+      out.push(await signAs(entry, a.key, validUntil));
     } else if (a.kind === 'badge') {
-      let e = buildWithDelegatesEntry({ entry, validUntilLedgerSeq: validUntil, delegates: [{ address: a.key.publicKey() }] });
-      e = await authorizeEntry(e, a.key, validUntil, PASSPHRASE, a.key.publicKey());
-      out.push(e);
+      out.push(await signThroughBadge(entry, a, validUntil));
     } else {
-      // account -> [badge -> key]. Only the keys sign; badges and the account
-      // carry no signature of their own and check the tree in __check_auth.
-      let e = buildWithDelegatesEntry({
-        entry,
-        validUntilLedgerSeq: validUntil,
-        delegates: a.badges.map((b) => ({ address: b.badge, nestedDelegates: [{ address: b.key.publicKey() }] })),
-      });
-      for (const b of a.badges) e = await authorizeEntry(e, b.key, validUntil, PASSPHRASE, b.key.publicKey());
-      out.push(e);
+      out.push(await signThroughBadges(entry, a.badges, validUntil));
     }
   }
   return out;
+}
+
+/** An unsigned auth entry: `address` approves this one contract call. Usually
+ *  simulation writes these; accounts that ask for more inside their own check
+ *  need some built by hand. */
+export function buildAuthEntry(address: string, call: xdr.InvokeContractArgs): xdr.SorobanAuthorizationEntry {
+  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+  return new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+      new xdr.SorobanAddressCredentials({
+        address: new Address(address).toScAddress(),
+        nonce: xdr.Int64((BigInt(high >>> 1) << 32n) | BigInt(low)),
+        signatureExpirationLedger: 0,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(call),
+      subInvocations: [],
+    }),
+  });
+}
+
+/** badge -> key, for something the badge itself is asked to approve. */
+export function signThroughBadge(entry: xdr.SorobanAuthorizationEntry, { key }: Signer, validUntil: number) {
+  const delegates = [{ address: keyAddress(key) }];
+  return signAs(buildWithDelegatesEntry({ entry, validUntilLedgerSeq: validUntil, delegates }), key, validUntil);
+}
+
+/** account -> [badge -> key]. Only the keys sign; badges and the account carry
+ *  no signature of their own and check the tree in __check_auth. */
+export async function signThroughBadges(entry: xdr.SorobanAuthorizationEntry, badges: Signer[], validUntil: number) {
+  let e = buildWithDelegatesEntry({
+    entry,
+    validUntilLedgerSeq: validUntil,
+    delegates: badges.map((b) => ({ address: b.badge, nestedDelegates: [{ address: keyAddress(b.key) }] })),
+  });
+  for (const b of badges) e = await signAs(e, b.key, validUntil);
+  return e;
 }
 
 export const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
@@ -174,40 +237,45 @@ export async function invoke(
 }
 
 export async function submitOp(payer: Keypair, op: xdr.Operation, approvals: Approval[] = []): Promise<Sent | Refused> {
-  // build() bumps the account's sequence, and we build twice (simulate, then
-  // simulate again with signed auth), so start each build from the same number.
-  const seq = (await server.getAccount(payer.publicKey())).sequenceNumber();
-  const build = (o: xdr.Operation) =>
-    new TransactionBuilder(new Account(payer.publicKey(), seq), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
-      .addOperation(o)
-      .setTimeout(120)
-      .build();
+  // Only the simulation comes before the signing: a passkey prompt has to
+  // follow the tap that asked for it, and Safari is strict about how soon.
+  const sim = await server.simulateTransaction(build(new Account(payer.publicKey(), '0'), op));
+  if (rpc.Api.isSimulationError(sim)) return decodeRefusal(sim.error, sim.events);
+  const entries = sim.result?.auth ?? [];
+  if (!entries.some((e) => credAddress(e)))
+    return finish(payer, rpc.assembleTransaction(build(await account(payer), op), sim).build());
 
-  let tx = build(op);
-  const first = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(first)) return decodeRefusal(first.error, first.events);
+  const signed = await signEntries(entries, approvals, sim.latestLedger + 120);
+  const body = op.body;
+  if (body.type !== 'invokeHostFunction') throw new Error('not a contract call');
+  return submitSigned(payer, body.invokeHostFunctionOp.hostFunction, signed);
+}
 
-  const entries = first.result?.auth ?? [];
-  if (entries.some((e) => credAddress(e))) {
-    // Simulation runs in recording mode and never calls __check_auth. Sign the
-    // entries, then simulate again so the host runs the real checks (and so
-    // the footprint includes what __check_auth reads and writes).
-    const validUntil = first.latestLedger + 120;
-    const signed = await signEntries(entries, approvals, validUntil);
-    const body = op.body;
-    if (body.type !== 'invokeHostFunction') throw new Error('not a contract call');
-    const fn = body.invokeHostFunctionOp.hostFunction;
-    tx = build(Operation.invokeHostFunction({ func: fn, auth: signed }));
-    const second = await server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(second)) return decodeRefusal(second.error, second.events);
-    tx = rpc.assembleTransaction(tx, second).build();
-  } else {
-    tx = rpc.assembleTransaction(tx, first).build();
-  }
+/** Submit a call whose auth entries are already signed. The first simulation
+ *  (without them) only records what needs signing and never runs __check_auth;
+ *  this one runs the real checks, and finds out what storage they touch. */
+export async function submitSigned(
+  payer: Keypair,
+  func: xdr.HostFunction,
+  auth: xdr.SorobanAuthorizationEntry[],
+): Promise<Sent | Refused> {
+  const op = Operation.invokeHostFunction({ func, auth });
+  const tx = build(await account(payer), op);
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) return decodeRefusal(sim.error, sim.events);
+  return finish(payer, rpc.assembleTransaction(tx, sim).build());
+}
+
+const account = async (key: Keypair) => server.getAccount(key.publicKey());
+
+const build = (source: Account, op: xdr.Operation) =>
+  new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: PASSPHRASE }).addOperation(op).setTimeout(120).build();
+
+async function finish(payer: Keypair, tx: Transaction): Promise<Sent> {
   tx.sign(payer);
   const sent = await send(tx);
-  // Past this point the contracts have said yes in simulation, so a failure is
-  // trouble with the network or the transaction, never a refusal: throw.
+  // The contracts have said yes in simulation by now, so a failure is trouble
+  // with the network or the transaction, never a refusal: throw.
   if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE')
     throw new Error(`the network rejected the transaction: ${sent.errorResult?.result.type ?? sent.status}`);
   const done = await waitFor(sent.hash);
@@ -239,6 +307,17 @@ export function predictContractId(deployer: string, salt: Uint8Array): string {
     }),
   );
   return StrKey.encodeContract(hash(preimage.toXDR()));
+}
+
+/** The transaction of `ledger` in which this contract emitted an event. */
+export async function txInLedger(contractId: string, ledger: number): Promise<string | undefined> {
+  const { events } = await server.getEvents({
+    startLedger: ledger,
+    endLedger: ledger + 1,
+    filters: [{ type: 'contract', contractIds: [contractId] }],
+    limit: 100,
+  });
+  return events.at(-1)?.txHash;
 }
 
 export async function friendbot(pub: string): Promise<void> {

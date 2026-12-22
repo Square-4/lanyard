@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type Deployment, type OrgState, readOrg } from 'lanyard-sdk';
 import { OrgView } from './OrgView';
+import { Phone, phoneRoute } from './Phone';
 import Playground from './Playground';
+import { isLocal } from './ui';
 
 type View = 'reference' | 'last' | 'try';
-// `npm run demo` writes your own run to your machine, so only offer it there.
-const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 
 const viewFromUrl = (): View =>
   location.hash === '#try' ? 'try' : new URLSearchParams(location.search).get('run') === 'last' ? 'last' : 'reference';
 
 export default function App() {
   const [view, setView] = useState<View>(viewFromUrl);
+  const [phone, setPhone] = useState(() => phoneRoute(location.hash));
   // Once opened, the visitor's org stays mounted: its keys exist nowhere else.
-  const [tried, setTried] = useState(view === 'try');
+  const [tried, setTried] = useState(view === 'try' && !phone);
   useEffect(() => {
-    const onChange = () => setView(viewFromUrl());
+    const onChange = () => {
+      setView(viewFromUrl());
+      setPhone(phoneRoute(location.hash));
+    };
     addEventListener('hashchange', onChange);
     return () => removeEventListener('hashchange', onChange);
   }, []);
@@ -39,42 +43,46 @@ export default function App() {
         </div>
       </header>
 
-      <section className="intro">
-        <h1>Team accounts that trust people, not keys.</h1>
-        <p>
-          Each person has one <b>badge</b> contract. Team accounts list badges, never keys, and approve a payment by delegating to
-          the badges attached to it (Protocol 27 delegated auth, CAP-71). The badge delegates to the person's current key. So the
-          things that usually mean editing every account happen once:
-        </p>
-        <ul className="once">
-          <li>
-            <b>New phone</b> The person moves their badge to the new key. Every account follows, and none accepts the old key.
-          </li>
-          <li>
-            <b>Lost phone</b> Two admins start a recovery. The badge pauses at once and moves to a new key after a notice period,
-            in which the person can say no.
-          </li>
-          <li>
-            <b>Leaving</b> Two admins revoke the badge. Every account refuses it from that ledger on, even ones nobody has edited.
-          </li>
-        </ul>
-      </section>
+      {phone && <Phone route={phone} />}
+      <div hidden={phone !== null}>
+        <section className="intro">
+          <h1>Team accounts that trust people, not keys.</h1>
+          <p>
+            Each person has one <b>badge</b> contract. Team accounts list badges, never keys, and approve a payment by delegating
+            to the badges attached to it (Protocol 27 delegated auth, CAP-71). The badge delegates to the person's current key. So
+            the things that usually mean editing every account happen once:
+          </p>
+          <ul className="once">
+            <li>
+              <b>New phone</b> The person moves their badge to the new key. Every account follows, and none accepts the old key.
+            </li>
+            <li>
+              <b>Lost phone</b> Two admins start a recovery. The badge pauses at once and moves to a new key after a notice
+              period, in which the person can say no.
+            </li>
+            <li>
+              <b>Leaving</b> Two admins revoke the badge. Every account refuses it from that ledger on, even ones nobody has
+              edited.
+            </li>
+          </ul>
+        </section>
 
-      <nav className="tabs">
-        <a href="#org" className={view !== 'try' ? 'on' : ''}>
-          {view === 'last' ? 'Your local run' : 'Reference org'}
-        </a>
-        <a href="#try" className={view === 'try' ? 'on' : ''}>
-          Try it yourself
-        </a>
-      </nav>
+        <nav className="tabs">
+          <a href="#org" className={view !== 'try' ? 'on' : ''}>
+            {view === 'last' ? 'Your local run' : 'Reference org'}
+          </a>
+          <a href="#try" className={view === 'try' ? 'on' : ''}>
+            Try it yourself
+          </a>
+        </nav>
 
-      {tried && (
-        <div hidden={view !== 'try'}>
-          <Playground />
-        </div>
-      )}
-      {view !== 'try' && <RecordedOrg key={view} run={view} />}
+        {tried && (
+          <div hidden={view !== 'try'}>
+            <Playground />
+          </div>
+        )}
+        {view !== 'try' && !phone && <RecordedOrg key={view} run={view} />}
+      </div>
     </div>
   );
 }
