@@ -46,23 +46,23 @@ export default function App() {
       {phone && <Phone route={phone} />}
       <div hidden={phone !== null}>
         <section className="intro">
-          <h1>Team accounts that trust people, not keys.</h1>
+          <h1>Someone leaves the team. Revoke one badge, and every account refuses them.</h1>
           <p>
-            Each person has one <b>badge</b> contract. Team accounts list badges, never keys, and approve a payment by delegating
-            to the badges attached to it (Protocol 27 delegated auth, CAP-71). The badge delegates to the person's current key. So
-            the things that usually mean editing every account happen once:
+            Shared accounts usually keep a list of everyone's keys, so every change of people or phones has to be made on each of
+            them. With Lanyard, each person has one <b>badge</b> contract. Team accounts list badges and ask them for approval,
+            and the badge asks the person's current key (Protocol 27 delegated auth, CAP-71). So these things happen once:
           </p>
           <ul className="once">
             <li>
-              <b>New phone</b> The person moves their badge to the new key. Every account follows, and none accepts the old key.
+              <b>Leaving</b> Two admins revoke the badge. Every account refuses it from that ledger on, and nobody has to edit
+              them.
             </li>
             <li>
               <b>Lost phone</b> Two admins start a recovery. The badge pauses at once and moves to a new key after a notice
               period, in which the person can say no.
             </li>
             <li>
-              <b>Leaving</b> Two admins revoke the badge. Every account refuses it from that ledger on, even ones nobody has
-              edited.
+              <b>New phone</b> The person moves their badge to the new key. Every account follows, and none accepts the old key.
             </li>
           </ul>
         </section>

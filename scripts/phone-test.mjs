@@ -83,7 +83,12 @@ async function openBrowser(name, port, width, height) {
     await send('Browser.close').catch(() => {});
     await Promise.race([new Promise((r) => child.once('exit', r)), sleep(5000)]);
     child.kill();
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    } catch (e) {
+      // Windows can hold on to the files a while longer. Not a failed test.
+      console.warn(`could not delete ${profile}: ${e.code}`);
+    }
   });
   await send('Page.enable');
   await send('Runtime.enable');

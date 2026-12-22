@@ -75,6 +75,7 @@ export const ERRORS: Record<number, string> = {
   9: 'WrongOrg',
   10: 'NotEnoughBalance', // from the token contract
   20: 'NotABadge',
+  21: 'KeyIsABadge',
   101: 'Revoked',
   102: 'NoKey',
   103: 'WrongKey',

@@ -35,6 +35,7 @@ const WHY: Record<string, string> = {
   BadThresholds: 'the account could no longer reach its own quorum',
   AlreadyMember: 'already on this account',
   DuplicateKey: 'two badges with the same key count as one person',
+  KeyIsABadge: 'a badge has to point at a key, not at another badge',
   NotEnoughBalance: 'the account does not hold that much',
   Revoked: 'the org revoked this badge',
   WrongKey: "that phone is no longer this badge's key",

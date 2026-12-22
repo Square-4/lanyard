@@ -1,6 +1,6 @@
 # Working on Lanyard
 
-Team accounts on Stellar that list people's badges instead of their keys. [README.md](README.md) explains the design, the security model and the known limits.
+Shared accounts on Stellar that list people's badges instead of their keys, so someone leaving or losing a phone is one change. [README.md](README.md) explains the design, the security model and the known limits.
 
 ## Run it
 

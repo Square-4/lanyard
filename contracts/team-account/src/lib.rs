@@ -21,7 +21,8 @@
 //!   revoked member does not leave an account stuck: the org replaces them.
 //!
 //! A quorum counts keys, not badges: two attached badges that forward to the
-//! same key are refused. And every member must be a badge of this org that runs
+//! same key are refused, and so is a badge that forwards to another badge
+//! (its key would be hidden one step further). And every member must be a badge of this org that runs
 //! the exact badge code this account was created with (`badge_wasm`), checked
 //! at each approval, so a look-alike contract that says yes to anything can't
 //! hold a vote. (Admins must still refuse a badge that borrows that code from
@@ -67,6 +68,8 @@ pub enum AccountError {
     /// A member that is not a contract running this account's badge code.
     /// (Not 10: that is the token contract's "not enough balance".)
     NotABadge = 20,
+    /// The badge's key is another badge, so whose key it is can't be compared.
+    KeyIsABadge = 21,
 }
 
 /// What this account reads from a member badge (`Badge::info` in the badge
@@ -461,17 +464,21 @@ fn check_policy(threshold: u32, large_threshold: u32, members: u32) -> Result<()
 /// approvals. Contracts can't see the difference, the ledger entry does: check
 /// it before `add_member`, as `readOrg` in the SDK does.
 fn badge_info(env: &Env, badge: &Address) -> Result<BadgeInfo, AccountError> {
-    match badge.executable() {
-        Some(Executable::Wasm(hash)) if hash == badge_wasm(env) => {
-            // `try_`: a badge that can't answer has no vote, and must not
-            // stop the org from changing the account.
-            match BadgeReader::new(env, badge).try_info() {
-                Ok(Ok(info)) => Ok(info),
-                _ => Err(AccountError::NotABadge),
-            }
-        }
-        _ => Err(AccountError::NotABadge),
+    let code = Some(Executable::Wasm(badge_wasm(env)));
+    if badge.executable() != code {
+        return Err(AccountError::NotABadge);
     }
+    // `try_`: a badge that can't answer has no vote, and must not stop the org
+    // from changing the account.
+    let Ok(Ok(info)) = BadgeReader::new(env, badge).try_info() else {
+        return Err(AccountError::NotABadge);
+    };
+    // Bob's badge and a badge that forwards to Bob's badge end at one key, but
+    // name two. Refuse the second, or Bob would count twice.
+    if info.key.executable() == code {
+        return Err(AccountError::KeyIsABadge);
+    }
+    Ok(info)
 }
 
 /// A member must be a badge that this org can recover and revoke. Anyone can

@@ -913,6 +913,86 @@ fn moving_a_badge_onto_a_colleagues_key_does_not_double_their_vote() {
 }
 
 #[test]
+fn a_badge_behind_another_badge_has_no_vote() {
+    let o = setup();
+    // A badge that forwards to Bob's badge can't be listed...
+    let echo = o.new_badge(&o.admin, &o.bob.badge, "Bob's echo");
+    o.by_admins(
+        &o.ops,
+        "add_member",
+        (echo.clone(),).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    assert!(TeamAccountClient::new(&o.env, &o.ops)
+        .try_add_member(&echo)
+        .is_err());
+    assert!(o.refused_with(AccountError::KeyIsABadge as u32));
+
+    // ...and a listed one that moves behind Bob's badge loses its vote. Dave
+    // and Bob both agree to the move, as rotate requires.
+    let inv = o.call(
+        &o.dave.badge,
+        "rotate",
+        (o.bob.badge.clone(),).into_val(&o.env),
+    );
+    o.env.set_auths(&[
+        o.badge_entry(&o.dave.badge, &o.dave.key, inv.clone()),
+        o.badge_entry(&o.bob.badge, &o.bob.key, inv),
+    ]);
+    BadgeClient::new(&o.env, &o.dave.badge).rotate(&o.bob.badge);
+
+    // Bob alone, once as himself and once through Dave's badge.
+    let args = (o.ops.clone(), o.vendor.clone(), 150i128).into_val(&o.env);
+    let bob = SorobanDelegateSignature {
+        nested_delegates: sorted(std::vec![leaf(&o.bob.key)]),
+        ..leaf(&o.bob.badge)
+    };
+    let via_dave = SorobanDelegateSignature {
+        nested_delegates: sorted(std::vec![bob.clone()]),
+        ..leaf(&o.dave.badge)
+    };
+    o.env.set_auths(&[SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::AddressWithDelegates(
+            SorobanAddressCredentialsWithDelegates {
+                address_credentials: o.creds(&o.ops),
+                delegates: sorted(std::vec![bob, via_dave]),
+            },
+        ),
+        root_invocation: o.call(&o.xlm, "transfer", args),
+    }]);
+    assert!(TokenClient::new(&o.env, &o.xlm)
+        .try_transfer(&o.ops, &o.vendor, &150)
+        .is_err());
+    assert!(o.refused_with(AccountError::KeyIsABadge as u32));
+    assert_eq!(o.vendor_balance(), 0);
+
+    // Bob's own vote still counts.
+    assert!(o.pay(&o.ops, &[&o.bob], 10));
+}
+
+#[test]
+fn an_account_cannot_vouch_for_itself() {
+    let o = setup();
+    // A badge whose key is the account that lists it: the account would ask
+    // the badge, the badge would ask the account, and nobody would sign.
+    let loop_badge = o.new_badge(&o.admin, &o.ops, "Loop");
+    o.by_admins(
+        &o.ops,
+        "add_member",
+        (loop_badge.clone(),).into_val(&o.env),
+        &[&o.alice, &o.bob],
+    );
+    TeamAccountClient::new(&o.env, &o.ops).add_member(&loop_badge);
+
+    let looped = (loop_badge, o.ops.clone());
+    assert!(!o.pay_with(&o.ops, core::slice::from_ref(&looped), &o.xlm, 10));
+    // Nor does it help someone who does sign to reach the large quorum.
+    let bob = (o.bob.badge.clone(), o.bob.key.clone());
+    assert!(!o.pay_with(&o.ops, &[bob, looped], &o.xlm, 150));
+    assert_eq!(o.vendor_balance(), 0);
+}
+
+#[test]
 fn members_must_be_badges_of_this_org() {
     let o = setup();
     let ops = TeamAccountClient::new(&o.env, &o.ops);

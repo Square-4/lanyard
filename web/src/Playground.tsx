@@ -77,6 +77,15 @@ const TOUR: Stop[] = [
   },
   { text: 'Dave tries to pay 150 XLM alone. It is not.', task: pay('ops', 150, 'Dave', (o) => [o.signer('dave')]) },
   {
+    text: 'Dave leaves. Two admins revoke one badge.',
+    task: { title: "Revoke Dave's badge", who: 'Alice + Carol', run: (o) => o.revoke('dave', ['alice', 'carol']) },
+  },
+  { text: 'Dave tries Ops.', task: pay('ops', 5, 'Dave', (o) => [o.signer('dave')]) },
+  {
+    text: 'Dave tries Payroll. Same answer, from an account nobody touched.',
+    task: pay('payroll', 5, 'Dave', (o) => [o.signer('dave')]),
+  },
+  {
     text: 'Bob loses his phone. Two admins start moving his badge to a new one.',
     task: {
       title: "Start moving Bob's badge to a new phone",
@@ -99,18 +108,9 @@ const TOUR: Stop[] = [
     },
   },
   {
-    text: "Bob's new phone and Dave approve the 150 XLM together. Nobody has edited Ops.",
-    task: pay('ops', 150, 'Bob + Dave', (o) => [o.signer('bob'), o.signer('dave')]),
+    text: "Bob's new phone pays a bill from Ops. Nobody has edited Ops.",
+    task: pay('ops', 10, 'Bob', (o) => [o.signer('bob')]),
     bobsKey: true,
-  },
-  {
-    text: 'Dave leaves. Two admins revoke one badge.',
-    task: { title: "Revoke Dave's badge", who: 'Alice + Carol', run: (o) => o.revoke('dave', ['alice', 'carol']) },
-  },
-  { text: 'Dave tries Ops.', task: pay('ops', 5, 'Dave', (o) => [o.signer('dave')]) },
-  {
-    text: 'Dave tries Payroll. Same answer, from an account nobody touched.',
-    task: pay('payroll', 5, 'Dave', (o) => [o.signer('dave')]),
   },
 ];
 
@@ -179,11 +179,14 @@ export default function Playground() {
     }
   }
 
-  /** Dave asks for more than one person may pay. Alone, Bob gets a small one. */
+  /** A colleague on Ops asks for more than one person may pay. If Bob is the
+   *  only one left on it, he gets a small one. */
   function askBob() {
-    const dave = state?.badges.find((b) => b.name === 'dave');
-    const together = dave && !dave.revoked && !dave.pending;
-    void (together ? ask('ops', 150, [org!.signer('dave')], 'Dave + Bob') : ask('ops', 40, [], 'Bob'));
+    if (!org || !state) return;
+    const members = state.accounts.find((a) => a.name === 'ops')!.members;
+    const other = state.badges.find((b) => b.name !== 'bob' && members.includes(b.id) && !b.revoked && !b.pending)?.name as
+      Name | undefined;
+    void (other ? ask('ops', 150, [org.signer(other)], `${cap(other)} + Bob`) : ask('ops', 40, [], 'Bob'));
   }
 
   async function open() {
@@ -231,19 +234,6 @@ export default function Playground() {
   const bob = state.badges.find((b) => b.name === 'bob')!;
   return (
     <>
-      <RealPhone
-        bob={bob}
-        elsewhere={elsewhere}
-        invite={hidden ? null : invite}
-        waiting={hidden ? null : waiting}
-        busy={busy !== null}
-        onInvite={() => {
-          setInvite(inviteLink(org, 'bob'));
-          setHidden(false);
-        }}
-        onAsk={askBob}
-        onHide={() => setHidden(true)}
-      />
       <section className="try">
         <div className="tour">
           <h2>A tour, one click at a time</h2>
@@ -280,6 +270,19 @@ export default function Playground() {
         </div>
         <PayForm org={org} busy={busy !== null} onPay={run} onAsk={ask} />
       </section>
+      <RealPhone
+        bob={bob}
+        elsewhere={elsewhere}
+        invite={hidden ? null : invite}
+        waiting={hidden ? null : waiting}
+        busy={busy !== null}
+        onInvite={() => {
+          setInvite(inviteLink(org, 'bob'));
+          setHidden(false);
+        }}
+        onAsk={askBob}
+        onHide={() => setHidden(true)}
+      />
 
       <OrgView
         dep={describe(org, steps)}
@@ -323,8 +326,8 @@ function Start(p: { busy: boolean; progress: string[]; error: string | null; onO
     <section className="start">
       <p>
         Opens a new org on Testnet for you: four people with a badge each, an admin account, and two team accounts with 1,000 test
-        XLM. Then you pay, lose phones and fire people, and watch what the network allows. No wallet and no sign-up. The keys are
-        made in this tab and forgotten when you close it.
+        XLM. Then you pay bills, let someone go and lose a phone, and watch what the network allows. No wallet and no sign-up. The
+        keys are made in this tab and forgotten when you close it.
       </p>
       <button className="primary big" onClick={p.onOpen} disabled={p.busy}>
         {p.busy ? `Opening your org… ${seconds} s` : p.error ? 'Try again' : 'Open an org (about 45 seconds)'}
