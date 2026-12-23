@@ -22,6 +22,51 @@ It opens an org of your own on Testnet in under a minute. Then you pay bills, le
 
 **You can bring your phone, too.** Press *Show the code*, scan it, and Bob's badge moves to a passkey on your phone. Ask for a payment on the computer and approve it on the phone with your fingerprint or face. No app, no wallet, and no server in between.
 
+## How to run
+
+Needs Node.js 22.12 or newer (the Stellar JS SDK requires it). Nothing else: the demo uses the WASMs committed in `deployments/wasm` (and uploads them if Testnet doesn't have them), funds new keys from Friendbot and runs on Testnet.
+
+```bash
+git clone https://github.com/Square-4/lanyard && cd lanyard
+npm ci
+npm run demo
+```
+
+`npm run demo` deploys a fresh org (four badges, three accounts) and runs [these 22 steps](#testnet-deployment) with new keys. It prints each step's transaction link or refusal reason and exits non-zero if anything differs from what's expected. It takes two to three minutes, mostly waiting for ledgers. Your run is saved to `deployments/last-run.json`, and its keys to `.secrets/` (gitignored).
+
+Then look at your org:
+
+```bash
+npm run status -- last     # badges and accounts, read from Testnet, in the terminal
+npm run web                # the page, at http://localhost:5173/?run=last
+```
+
+`npm run status` and `npm run web` without `last` show the reference org.
+
+More to run:
+
+```bash
+npm run check -- G…        # which shared accounts on mainnet still accept this key? (read only)
+npm test                   # the SDK's unit tests, no network
+npm run demo:openzeppelin  # a badge on OpenZeppelin's smart account, paying in USDC
+npm run test:phone         # the phone flow in two separate browsers, on Testnet (needs Edge or Chrome)
+```
+
+`test:phone` opens the real page in one browser as the computer and in another as Bob's phone, with the browser's virtual authenticator in place of a finger. Bob joins, approves, refuses a takeover and pays on his own. Add a URL to test a deployed page: `node scripts/phone-test.mjs https://square-4.github.io/lanyard/`.
+
+**Contracts.** These need Rust with the `wasm32v1-none` target and [stellar-cli](https://github.com/stellar/stellar-cli) 30.x. The first build compiles the Soroban host and takes a while.
+
+```bash
+stellar contract build
+node scripts/copy-wasm.mjs      # the team-account tests load the badge WASM from deployments/wasm
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the following on every push:
+- format check, contract build, tests and clippy
+- the SDK, CLI and web typecheck, the SDK tests and the web build
+
 ## The problem
 
 A team's money on Stellar usually sits in multisig accounts: classic accounts with several signers, or smart accounts with a signer list. Either way, **each account stores each person's key**. An org with five shared accounts and twelve people has dozens of (account, key) pairs, and every staff change has to be applied to all of them:
@@ -38,6 +83,8 @@ Four examples, checked on 23 December 2026:
 - **One person, three wallets.** In December 2025 TrueFi DAO needed [a proposal](https://snapshot.box/#/s:truefi-dao.eth/proposal/0xd26b5b97d84b472807a4f9bb948a44a1fa21ae74a361be46d8678e9b63f6c585) to replace one signer on its Treasury, Payroll and Plume wallets. (Those are Safe wallets, not Stellar.)
 - **Missing one is enough.** In December 2023 attackers got into Ledger's Connect Kit through a former employee. Ledger had removed that person's access to its other systems, but [not to NPMJS](https://www.ledger.com/blog/security-incident-report). That was a software account, not a wallet, but it's the same mistake: many places to remove one person from, and one was missed.
 - **It has its own checklist.** The Security Alliance has [a page on leaving a multisig](https://frameworks.securityalliance.org/multisig-for-protocols/offboarding). Its example deadlines run from 48 hours to 14 days, depending on the risk. With a badge, removal is one change, and every account refuses the person from that ledger on.
+
+**Check it on your own accounts.** Paste a public key on the [Check a real key](https://square-4.github.io/lanyard/#check) tab, or run `npm run check -- G…`. It lists every shared account on Stellar's main network that still accepts that key, says where it can pay alone, and finds accounts where the others couldn't remove it without its own signature. It only reads, and it's useful even if you never use a badge.
 
 This is the "offboarding checklist" problem that companies solved years ago for logins with single sign-on. Lanyard does the same for on-chain accounts: one identity per person, many accounts that refer to it.
 
@@ -91,9 +138,38 @@ payment  ───────────────────►  Ops accou
 
 In the reference org, the admin account's address is computed before it is deployed. That way each badge can name it as its org, and the admin account names itself.
 
+## Verify it in 5 minutes
+
+1. Open [Try it yourself](https://square-4.github.io/lanyard/#try) and press **Do it** through the nine steps of the tour. Each result links to its transaction or names the contract error that refused it. Afterwards, press **Lost phone** on Carol, then **Carol refuses**.
+2. Further down the same page, press **Show the code** and scan it with a phone (or press *Open it in a new tab*, which uses this computer's fingerprint reader or PIN). Take Bob's badge, then press **Ask Bob to approve a payment** and approve it on the phone. Press **Lost phone** on Bob, and the phone lets you refuse.
+3. Look at the [reference org](https://square-4.github.io/lanyard/). People and accounts are read from Testnet when the page loads, and the history links to stellar.expert. In step 10, Bob's *new* phone pays from Ops, and Ops was never edited.
+4. Run the same thing from the command line (`npm ci && npm run demo`, above). It deploys a fresh org and stops loudly if any step doesn't end exactly as expected, including the reason for each refusal.
+5. Run the contract tests (`cargo test --workspace`).
+
+![Team accounts and the lifecycle log of the reference org](docs/screenshots/accounts-and-history.jpg)
+
+## On a phone
+
+![A payment asked for on a computer and approved on a phone](docs/screenshots/phone.gif)
+
+## Works with OpenZeppelin's smart account
+
+`npm run demo:openzeppelin` gives a badge to an account that has never heard of Lanyard: [OpenZeppelin's smart account](https://github.com/OpenZeppelin/stellar-contracts) (`stellar-accounts` 0.8.0), compiled from the library with nothing added ([`examples/openzeppelin`](examples/openzeppelin/src/lib.rs)). It holds Circle's Testnet USDC, and the badge is its only signer. A run of 22 Dec 2026, account [`CBEINLYY…YAL26`](https://stellar.expert/explorer/testnet/contract/CBEINLYYTCQ3IEW6PUWAKITN46IL7XOMOSC5QHQPLEMGWFXPJUNYAL26):
+
+| Step | Result |
+|---|---|
+| Erin pays 5 USDC, approving with her badge | [49618d42f7…](https://stellar.expert/explorer/testnet/tx/49618d42f711066960af43a7cabf9fa4427cde52f12602467d499bf6adeeea98) |
+| She moves her badge to a new phone | [b8be3f2a0c…](https://stellar.expert/explorer/testnet/tx/b8be3f2a0cfdbad24e958fc3a2dc0865874eaf6af70514e18578ed6ac8bcbf6e) |
+| Her old laptop tries to pay | refused: `WrongKey` |
+| Her new phone pays 5 USDC | [1ded134869…](https://stellar.expert/explorer/testnet/tx/1ded134869cfbe9c9ecf004a18649bad032c87c5a1537f90233a36c42e51f0d2) |
+| She leaves, and the org revokes her badge | [a1946b8624…](https://stellar.expert/explorer/testnet/tx/a1946b8624aa2b948544fec5a07cf2eeabb9b8d9cc90615e84b06a6455540ca0) |
+| She tries to pay | refused: `Revoked` |
+
+The OpenZeppelin account was deployed once and never edited.
+
 ## Security model
 
-**48 contract tests passing** (41 in [`contracts/team-account/src/test.rs`](contracts/team-account/src/test.rs) and 7 in [`contracts/passkey/src/test.rs`](contracts/passkey/src/test.rs)). The team account's tests build real CAP-71 auth entries (account → badges → keys) and run them in the host's enforcing mode against the real badge WASM. Refusal tests check the exact contract error code, not just "it failed".
+**48 contract tests passing** (41 in [`contracts/team-account/src/test.rs`](contracts/team-account/src/test.rs) and 7 in [`contracts/passkey/src/test.rs`](contracts/passkey/src/test.rs)). The team account's tests build real CAP-71 auth entries (account → badges → keys) and run them in the host's enforcing mode against the real badge WASM. Refusal tests check the exact contract error code, not just "it failed". Another 18 tests in [`sdk/test`](sdk/test) cover payment links, passkey signatures and the key check.
 
 <details>
 <summary>All 48 contract test claims and test names</summary>
@@ -151,35 +227,6 @@ In the reference org, the admin account's address is computed before it is deplo
 
 Why attached badges can't be faked: the list of delegates in a CAP-71 entry isn't signed. Each badge and each key, though, checks the same payload, so a submitter can leave delegates *out* but can't add one that didn't approve. Leaving one out either makes the check fail or, if more people signed than were needed, drops the extra name from the `Approved` event.
 
-## Verify it in 5 minutes
-
-1. Open [Try it yourself](https://square-4.github.io/lanyard/#try) and press **Do it** through the nine steps of the tour. Each result links to its transaction or names the contract error that refused it. Afterwards, press **Lost phone** on Carol, then **Carol refuses**.
-2. Further down the same page, press **Show the code** and scan it with a phone (or press *Open it in a new tab*, which uses this computer's fingerprint reader or PIN). Take Bob's badge, then press **Ask Bob to approve a payment** and approve it on the phone. Press **Lost phone** on Bob, and the phone lets you refuse.
-3. Look at the [reference org](https://square-4.github.io/lanyard/). People and accounts are read from Testnet when the page loads, and the history links to stellar.expert. In step 10, Bob's *new* phone pays from Ops, and Ops was never edited.
-4. Run the same thing from the command line (`npm ci && npm run demo`, below). It deploys a fresh org and stops loudly if any step doesn't end exactly as expected, including the reason for each refusal.
-5. Run the contract tests (`cargo test --workspace`).
-
-![Team accounts and the lifecycle log of the reference org](docs/screenshots/accounts-and-history.jpg)
-
-## On a phone
-
-![A payment asked for on a computer and approved on a phone](docs/screenshots/phone.gif)
-
-## Works with OpenZeppelin's smart account
-
-`npm run demo:openzeppelin` gives a badge to an account that has never heard of Lanyard: [OpenZeppelin's smart account](https://github.com/OpenZeppelin/stellar-contracts) (`stellar-accounts` 0.8.0), compiled from the library with nothing added ([`examples/openzeppelin`](examples/openzeppelin/src/lib.rs)). It holds Circle's Testnet USDC, and the badge is its only signer. A run of 22 Dec 2026, account [`CBEINLYY…YAL26`](https://stellar.expert/explorer/testnet/contract/CBEINLYYTCQ3IEW6PUWAKITN46IL7XOMOSC5QHQPLEMGWFXPJUNYAL26):
-
-| Step | Result |
-|---|---|
-| Erin pays 5 USDC, approving with her badge | [49618d42f7…](https://stellar.expert/explorer/testnet/tx/49618d42f711066960af43a7cabf9fa4427cde52f12602467d499bf6adeeea98) |
-| She moves her badge to a new phone | [b8be3f2a0c…](https://stellar.expert/explorer/testnet/tx/b8be3f2a0cfdbad24e958fc3a2dc0865874eaf6af70514e18578ed6ac8bcbf6e) |
-| Her old laptop tries to pay | refused: `WrongKey` |
-| Her new phone pays 5 USDC | [1ded134869…](https://stellar.expert/explorer/testnet/tx/1ded134869cfbe9c9ecf004a18649bad032c87c5a1537f90233a36c42e51f0d2) |
-| She leaves, and the org revokes her badge | [a1946b8624…](https://stellar.expert/explorer/testnet/tx/a1946b8624aa2b948544fec5a07cf2eeabb9b8d9cc90615e84b06a6455540ca0) |
-| She tries to pay | refused: `Revoked` |
-
-The OpenZeppelin account was deployed once and never edited.
-
 ## Testnet deployment
 
 Reference run of 22 Dec 2026 (`npm run demo -- --publish`). Everything is in [`deployments/testnet.json`](deployments/testnet.json). Storage TTLs were extended to about 60 days with `scripts/extend.cjs`.
@@ -206,6 +253,9 @@ Reference run of 22 Dec 2026 (`npm run demo -- --publish`). Everything is in [`d
 
 **Lifecycle.** Fifteen transactions, plus seven refusals. A refusal means the Testnet RPC ran the account's and badges' checks and returned that contract error, so no transaction was sent.
 
+<details>
+<summary>All 22 steps, with transactions</summary>
+
 | # | Step | Approved by | Result |
 |---|---|---|---|
 | 1 | Dave pays a 25 XLM bill from Ops on his own | Dave | [5468cca9db…](https://stellar.expert/explorer/testnet/tx/5468cca9db75044db6c5dde974682e725b282a4f0eb0c6abc6a6e60ffd75cceb) |
@@ -231,6 +281,8 @@ Reference run of 22 Dec 2026 (`npm run demo -- --publish`). Everything is in [`d
 | 21 | The admins take Dave off Payroll | Alice + Bob | [95b0c1fbfa…](https://stellar.expert/explorer/testnet/tx/95b0c1fbfa04923299ef067da9e200db7e77a3c44510a00c324cf7858214fbf0) |
 | 22 | Alice and Carol pay a 150 XLM invoice from Payroll | Alice + Carol | [7518fc4280…](https://stellar.expert/explorer/testnet/tx/7518fc42801d8aa87a6d92db77e39329dc1510075f4f7ec10b5137e2c0ddb923) |
 
+</details>
+
 From step 9 on, "Alice" and "Bob" are the new phones from steps 7 and 8, and from step 12 on Bob's is a passkey. No account was edited for any of these changes. In this run the passkey is a key of the same kind held by the script, since a command line has no fingerprint reader; on the live page it is a real one. The notice period is 30 seconds in this run, so the demo can wait for it; a real org would use a day or more.
 
 <details>
@@ -253,49 +305,6 @@ From step 9 on, "Alice" and "Bob" are the new phones from steps 7 and 8, and fro
 
 </details>
 
-## How to run
-
-Needs Node.js 22.12 or newer (the Stellar JS SDK requires it). Nothing else: the demo uses the WASMs committed in `deployments/wasm` (and uploads them if Testnet doesn't have them), funds new keys from Friendbot and runs on Testnet.
-
-```bash
-git clone https://github.com/Square-4/lanyard && cd lanyard
-npm ci
-npm run demo
-```
-
-`npm run demo` deploys a fresh org (four badges, three accounts) and runs the 22 steps above with new keys. It prints each step's transaction link or refusal reason and exits non-zero if anything differs from what's expected. It takes two to three minutes, mostly waiting for ledgers. Your run is saved to `deployments/last-run.json`, and its keys to `.secrets/` (gitignored).
-
-Then look at your org:
-
-```bash
-npm run status -- last     # badges and accounts, read from Testnet, in the terminal
-npm run web                # the page, at http://localhost:5173/?run=last
-```
-
-`npm run status` and `npm run web` without `last` show the reference org.
-
-Two more things to run:
-
-```bash
-npm run demo:openzeppelin  # a badge on OpenZeppelin's smart account, paying in USDC
-npm run test:phone         # the phone flow in two separate browsers, on Testnet (needs Edge or Chrome)
-```
-
-`test:phone` opens the real page in one browser as the computer and in another as Bob's phone, with the browser's virtual authenticator in place of a finger. Bob joins, approves, refuses a takeover and pays on his own. Add a URL to test a deployed page: `node scripts/phone-test.mjs https://square-4.github.io/lanyard/`.
-
-**Contracts.** These need Rust with the `wasm32v1-none` target and [stellar-cli](https://github.com/stellar/stellar-cli) 30.x. The first build compiles the Soroban host and takes a while.
-
-```bash
-stellar contract build
-node scripts/copy-wasm.mjs      # the team-account tests load the badge WASM from deployments/wasm
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-```
-
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the following on every push:
-- format check, contract build, tests and clippy
-- the SDK, CLI and web typecheck, and the web build
-
 **TTL upkeep.** `node scripts/keys.cjs` shows how long each ledger entry of the reference deployment lives. `node scripts/extend.cjs` extends them, which needs the reference run's keys in `.secrets/`.
 
 ## Layout
@@ -308,8 +317,10 @@ sdk/src/stellar.ts       building and signing nested CAP-71 auth entries, simula
 sdk/src/org.ts           create an org and use it: pay, rotate, recover, refuse, revoke, change members
 sdk/src/request.ts       payment requests that travel between devices and collect approvals
 sdk/src/passkey.ts       passkeys as Stellar keys
+sdk/src/check.ts         which mainnet accounts a key still signs for
+sdk/test                 unit tests for requests, signatures and the key check
 sdk/src/state.ts         read a whole org from the ledger in one RPC call
-cli/                     `npm run demo` (the 22 steps), `demo:openzeppelin` and `status`, on top of the SDK
+cli/                     `npm run demo` (the 22 steps), `demo:openzeppelin`, `status` and `check`, on top of the SDK
 web/                     the page (React + Vite, on GitHub Pages), on top of the same SDK; Phone.tsx is the phone's side
 examples/openzeppelin    OpenZeppelin's smart account, unmodified, for the demo above
 deployments/             testnet.json (reference run) and the deployed WASMs
@@ -318,27 +329,34 @@ scripts/                 the two-browser test, copy-wasm, TTL keys and extend
 
 ## Limits (honest notes)
 
+- Testnet only and **unaudited**. Don't hold real funds with it.
 - **The org's admins are still the root of trust.** The notice period lets a person veto a quiet takeover of their badge. But two admins can always revoke a badge, issue a new one and list that instead. That is visible on chain, and it is what makes offboarding work.
 - **Lost key: recover. Stolen key: revoke.** The veto belongs to whoever holds the current key, and the contract can't tell a thief from the owner. A thief who acts can cancel the recovery and end the pause. A revoke can't be cancelled.
 - **Someone has to notice.** The veto only helps if the person hears about the recovery. The badge emits `RecoveryStarted` for that, but this repo has no notifier. A notice period of 0 is allowed and means no veto.
-- **Check a badge before adding it.** Anyone can deploy a genuine badge that names your org, with a key of their own. It has no power until two admins list it, so they should compare its key first (`info`).
 - **Don't list a badge that borrows its code.** Since CAP-85 a contract can run code through a reference that someone else controls. Such a badge shows the right code hash, but the reference's owner could swap the code for a moment, undo a revoke, and swap it back. Contracts can't tell the difference; the ledger entry can. The SDK refuses to add such a badge, and `npm run status` and the page flag it. A badge deployed the normal way can never change its code.
+- **The org can still lose its quorum, like any multisig.** Revoking happens on the badge, which doesn't know which accounts list it. If the admins revoke one of three admins and then a second loses their phone, no quorum is left to recover anyone. Add a replacement admin *before* revoking one. An admin also can't vote on a change to their own badge (the host won't re-enter a running contract), so the other admins must approve it.
+- **"One person" means one key.** Two badges with the same key count once, but one person holding two badges with two different keys counts twice. So does someone whose colleague hands them a key, or points a badge at a contract of their own that asks the same key. The org decides who gets a badge, just as it decides who gets a login.
+- **It is a demo org, not a product.** On the page only Bob can move to a real phone; one tab plays the other three. Requests travel as links that people send each other: there are no notifications and no inbox.
+- **An invitation is a secret until it is used.** The link that hands over a badge carries the badge's temporary key, so whoever opens it first becomes Bob. Taking the badge replaces that key, and the link stops working. Send it like you would send a password reset.
+- **Moving over takes work.** Existing multisig accounts can't list a badge: a classic account can't have a contract as a signer. A team has to open a Lanyard account and move its funds there.
+
+<details>
+<summary>Smaller ones</summary>
+
+- **Check a badge before adding it.** Anyone can deploy a genuine badge that names your org, with a key of their own. It has no power until two admins list it, so they should compare its key first (`info`).
 - **The badge code is fixed per account.** There is no upgrade path: a new badge version means new accounts.
 - **Shared code needs rent.** Badges and accounts keep their own entries alive, but not the contract code they all share, because one payer would then be charged for everyone (26 XLM for 30 days on Testnet). Anyone can extend it (`scripts/extend.cjs`). If it does lapse, nothing is lost: the next transaction has to restore it, and pays for that.
 - **Daily limits are per UTC calendar day** of the ledger time, not a rolling 24 hours. Someone with one badge can spend up to twice the limit across midnight.
 - **Only `transfer` counts as everyday spending**, and only on tokens the org gave a limit. Everything else (`approve`, allowances, any other call) needs the large quorum. A `transfer` made inside another contract's call, such as a swap, counts against the limit like any other.
 - **A revoked badge stays listed** on accounts until the org removes it, though it's refused everywhere at once. Add the replacement first, then remove the revoked badge.
-- **The org can still lose its quorum, like any multisig.** Revoking happens on the badge, which doesn't know which accounts list it. If the admins revoke one of three admins and then a second loses their phone, no quorum is left to recover anyone. Add a replacement admin *before* revoking one. An admin also can't vote on a change to their own badge (the host won't re-enter a running contract), so the other admins must approve it.
-- **"One person" means one key.** Two badges with the same key count once, but one person holding two badges with two different keys counts twice. So does someone whose colleague hands them a key, or points a badge at a contract of their own that asks the same key. The org decides who gets a badge, just as it decides who gets a login.
-- **It is a demo org, not a product.** On the page only Bob can move to a real phone; one tab plays the other three. Requests travel as links that people send each other: there are no notifications and no inbox.
-- **An invitation is a secret until it is used.** The link that hands over a badge carries the badge's temporary key, so whoever opens it first becomes Bob. Taking the badge replaces that key, and the link stops working. Send it like you would send a password reset.
 - **The passkey contract doesn't check which website asked.** Browsers only let a site use passkeys made for it, and that is what this relies on. It also ignores the signature counter, as synced passkeys always report 0.
 - **Passkeys belong to the site's address.** If the page moved to another domain, people would need new passkeys, so new keys on their badges. On GitHub Pages, every project of the same account shares that address; a real deployment should have its own.
 - **The phone's browser remembers which passkey goes with the badge.** If that is cleared (Safari may do so after a week without a visit), the badge needs a recovery.
 - The phone keeps a throwaway Testnet account in the browser's storage to pay network fees. It has no say over the badge.
 - **In the unit tests, a stand-in contract plays each person's key**: it always approves, so the tests check Lanyard's own rules, not signatures. The Testnet runs use real ed25519 and passkey signatures through the whole account → badge → key chain.
 - At most 16 members per account. Amounts are in the token's smallest unit, and the demo uses XLM through its Stellar Asset Contract.
-- Testnet only and **unaudited**. Don't hold real funds with it.
+
+</details>
 
 ## License
 

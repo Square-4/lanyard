@@ -7,6 +7,7 @@
     "demo": "tsx src/demo.ts",
     "demo:openzeppelin": "tsx src/openzeppelin.ts",
     "status": "tsx src/status.ts",
+    "check": "tsx src/check.ts",
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {

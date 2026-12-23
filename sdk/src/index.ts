@@ -6,4 +6,5 @@ export * from './request.ts';
 export * from './org.ts';
 export * from './state.ts';
 export * from './record.ts';
+export * from './check.ts';
 export { fromBase64url, toBase64url } from './scval.ts';

@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type Deployment, type OrgState, readOrg } from 'lanyard-sdk';
+import { Check } from './Check';
 import { OrgView } from './OrgView';
 import { Phone, phoneRoute } from './Phone';
 import Playground from './Playground';
 import { isLocal } from './ui';
 
-type View = 'reference' | 'last' | 'try';
+type View = 'reference' | 'last' | 'try' | 'check';
 
-const viewFromUrl = (): View =>
-  location.hash === '#try' ? 'try' : new URLSearchParams(location.search).get('run') === 'last' ? 'last' : 'reference';
+const viewFromUrl = (): View => {
+  if (location.hash === '#try') return 'try';
+  if (location.hash === '#check') return 'check';
+  return new URLSearchParams(location.search).get('run') === 'last' ? 'last' : 'reference';
+};
 
 export default function App() {
   const [view, setView] = useState<View>(viewFromUrl);
@@ -39,7 +43,7 @@ export default function App() {
           <span>Lanyard</span>
         </div>
         <div className="net">
-          <span className="dot" /> Stellar Testnet
+          <span className="dot" /> {view === 'check' && !phone ? 'Stellar mainnet, read only' : 'Stellar Testnet'}
         </div>
       </header>
 
@@ -68,11 +72,14 @@ export default function App() {
         </section>
 
         <nav className="tabs">
-          <a href="#org" className={view !== 'try' ? 'on' : ''}>
+          <a href="#org" className={view !== 'try' && view !== 'check' ? 'on' : ''}>
             {view === 'last' ? 'Your local run' : 'Reference org'}
           </a>
           <a href="#try" className={view === 'try' ? 'on' : ''}>
             Try it yourself
+          </a>
+          <a href="#check" className={view === 'check' ? 'on' : ''}>
+            Check a real key
           </a>
         </nav>
 
@@ -81,7 +88,8 @@ export default function App() {
             <Playground />
           </div>
         )}
-        {view !== 'try' && !phone && <RecordedOrg key={view} run={view} />}
+        {view === 'check' && !phone && <Check />}
+        {view !== 'try' && view !== 'check' && !phone && <RecordedOrg key={view} run={view} />}
       </div>
     </div>
   );

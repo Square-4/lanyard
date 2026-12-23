@@ -12,8 +12,10 @@
     "demo": "npm run demo -w cli --",
     "demo:openzeppelin": "npm run demo:openzeppelin -w cli",
     "status": "npm run status -w cli --",
+    "check": "npm run check -w cli --",
     "web": "npm run dev -w web",
     "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test -w sdk",
     "build:web": "npm run build -w web",
     "test:phone": "npm run build:web && node scripts/phone-test.mjs",
     "wasm": "node scripts/copy-wasm.mjs"

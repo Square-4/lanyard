@@ -4,12 +4,13 @@ Shared accounts on Stellar that list people's badges instead of their keys, so s
 
 ## Run it
 
-Node 22.12 or newer. No environment variables, accounts or keys are needed: everything runs on Testnet with keys made on the spot.
+Node 22.12 or newer. No environment variables, accounts or keys are needed: everything runs on Testnet with keys made on the spot. (`npm run check` reads mainnet and signs nothing.)
 
 ```bash
 npm ci
 npm run demo          # the demo: a fresh org on Testnet, step by step. Exits non-zero if any step ends differently than expected
 npm run web           # the page, at http://localhost:5173
+npm run check -- G…   # which shared accounts on mainnet accept this key (read only)
 ```
 
 Live page: https://square-4.github.io/lanyard/
@@ -18,6 +19,7 @@ Live page: https://square-4.github.io/lanyard/
 
 ```bash
 npm run typecheck
+npm test                              # SDK unit tests, no network
 npm run test:phone                    # the page in two real browsers, on Testnet (needs Edge or Chrome)
 cargo test --workspace                # contract tests, against the WASMs in deployments/wasm
 cargo clippy --workspace --all-targets -- -D warnings

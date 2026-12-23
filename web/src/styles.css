@@ -129,12 +129,10 @@ h4 {
 }
 
 .once li {
+  display: grid;
+  grid-template-columns: 82px 1fr;
+  gap: 12px;
   padding: 3px 0 3px 14px;
-}
-
-.once b {
-  display: inline-block;
-  min-width: 92px;
 }
 
 .sub {
@@ -462,7 +460,19 @@ button.primary {
   margin-left: 22px;
 }
 
+.check {
+  display: flex;
+  gap: 8px;
+}
+
+.check input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
 select,
+.check input,
 input[type='number'] {
   font: inherit;
   font-size: 13px;

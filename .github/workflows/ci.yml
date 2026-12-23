@@ -40,7 +40,7 @@ jobs:
         working-directory: examples/openzeppelin
 
   typescript:
-    name: CLI typecheck + web build
+    name: TypeScript (typecheck, tests, web build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +49,9 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: Typecheck CLI and web
+      - name: Typecheck SDK, CLI and web
         run: npm run typecheck
+      - name: SDK tests
+        run: npm test
       - name: Web build
         run: npm run build:web
