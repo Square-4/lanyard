@@ -30,6 +30,15 @@ A team's money on Stellar usually sits in multisig accounts: classic accounts wi
 - Someone leaves. Same again, and the account they were the second signer on may now be unable to reach its quorum at all.
 - Someone gets a new laptop. Same again, for no security reason at all.
 
+### Is this a real problem?
+
+Four examples, checked on 23 December 2026:
+
+- **On Stellar itself.** The Stellar Development Foundation publishes [12 accounts](https://stellar.org/foundation/mandate) that hold its XLM. The same three keys are signers on 11 of them, and each of the 11 keeps its own list. Changing one of those keys means editing 11 lists. On all of mainnet, [one of these keys](https://horizon.stellar.org/accounts?limit=200&signer=GBZ3ZDKQAU2WDQA36OAPTOPQRZTSKTNEI6BERUBZRWS4GCIZJPXRUSVQ) signs for more than 25 accounts. The ledger doesn't say if a key is a person or a device, and nothing here suggests their setup is unsafe. It's just what a shared key costs today, even for the people who know Stellar best.
+- **One person, three wallets.** In December 2025 TrueFi DAO needed [a proposal](https://snapshot.box/#/s:truefi-dao.eth/proposal/0xd26b5b97d84b472807a4f9bb948a44a1fa21ae74a361be46d8678e9b63f6c585) to replace one signer on its Treasury, Payroll and Plume wallets. (Those are Safe wallets, not Stellar.)
+- **Missing one is enough.** In December 2023 attackers got into Ledger's Connect Kit through a former employee. Ledger had removed that person's access to its other systems, but [not to NPMJS](https://www.ledger.com/blog/security-incident-report). That was a software account, not a wallet, but it's the same mistake: many places to remove one person from, and one was missed.
+- **It has its own checklist.** The Security Alliance has [a page on leaving a multisig](https://frameworks.securityalliance.org/multisig-for-protocols/offboarding). Its example deadlines run from 48 hours to 14 days, depending on the risk. With a badge, removal is one change, and every account refuses the person from that ledger on.
+
 This is the "offboarding checklist" problem that companies solved years ago for logins with single sign-on. Lanyard does the same for on-chain accounts: one identity per person, many accounts that refer to it.
 
 ## Who it's for
