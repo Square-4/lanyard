@@ -84,7 +84,10 @@ In the reference org, the admin account's address is computed before it is deplo
 
 ## Security model
 
-Each claim is backed by a test: 41 in [`contracts/team-account/src/test.rs`](contracts/team-account/src/test.rs) and 7 in [`contracts/passkey/src/test.rs`](contracts/passkey/src/test.rs). The team account's tests build real CAP-71 auth entries (account → badges → keys) and run them in the host's enforcing mode against the real badge WASM. Refusal tests check the exact contract error code, not just "it failed".
+**48 contract tests passing** (41 in [`contracts/team-account/src/test.rs`](contracts/team-account/src/test.rs) and 7 in [`contracts/passkey/src/test.rs`](contracts/passkey/src/test.rs)). The team account's tests build real CAP-71 auth entries (account → badges → keys) and run them in the host's enforcing mode against the real badge WASM. Refusal tests check the exact contract error code, not just "it failed".
+
+<details>
+<summary>All 48 contract test claims and test names</summary>
 
 | Claim | Test |
 |---|---|
@@ -134,6 +137,8 @@ Each claim is backed by a test: 41 in [`contracts/team-account/src/test.rs`](con
 | Another passkey's signature, or a tampered one, is refused | `another_passkey_or_a_changed_document_is_refused` |
 | Making a passkey can't pass for an approval | `registering_a_passkey_is_not_an_approval` |
 | A passkey account never changes its key; the challenge encoding matches the standard | `it_only_ever_has_the_key_it_was_made_with`, `the_challenge_is_plain_base64url` |
+
+</details>
 
 Why attached badges can't be faked: the list of delegates in a CAP-71 entry isn't signed. Each badge and each key, though, checks the same payload, so a submitter can leave delegates *out* but can't add one that didn't approve. Leaving one out either makes the check fail or, if more people signed than were needed, drops the extra name from the `Approved` event.
 
