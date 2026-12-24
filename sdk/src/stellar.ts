@@ -324,6 +324,11 @@ export async function txInLedger(contractId: string, ledger: number): Promise<st
 export async function friendbot(pub: string): Promise<void> {
   const r = await fetch(`https://friendbot.stellar.org/?addr=${pub}`);
   if (!r.ok && !(await r.text()).includes('createAccountAlreadyExist')) throw new Error(`friendbot ${r.status}`);
+  // The RPC server can be a ledger behind the one Friendbot used.
+  for (let i = 0; i < 10; i++) {
+    if (await server.getAccount(pub).then(() => true, () => false)) return;
+    await sleep(1000);
+  }
 }
 
 export const explorerTx = (h: string) => `https://stellar.expert/explorer/testnet/tx/${h}`;

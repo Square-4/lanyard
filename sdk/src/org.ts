@@ -44,7 +44,7 @@ export interface Person {
   key: Key;
   /** Earlier phones, newest first: lost, stolen or replaced. */
   oldKeys: Key[];
-  /** The new phone, while a recovery to it is under way. */
+  /** The new phone, while the badge is moving to it. */
   nextKey?: Keypair;
 }
 
@@ -224,7 +224,11 @@ export class Org {
   async rotate(name: Name, to?: Key): Promise<Sent | Refused> {
     const p = this.data.people[name];
     const next = to ?? (await this.newPhone());
+    // Remembered first: if the answer gets lost, `noticeKey` finds the move.
+    const before = p.nextKey;
+    if (next instanceof Keypair) p.nextKey = next;
     const r = await rotateBadge(this.data.payer, p, next);
+    if (!r.ok) p.nextKey = before;
     if (r.ok) this.moveTo(p, next);
     else if (next instanceof Keypair && !to) this.data.spares.push(next);
     return r;
@@ -235,8 +239,12 @@ export class Org {
    *  Returns true if `address`, the badge's key on chain, was news. */
   noticeKey(name: Name, address: string): boolean {
     const p = this.data.people[name];
+    if (p.nextKey?.publicKey() === address) {
+      this.moveTo(p, p.nextKey);
+      return true;
+    }
     // A node that is a ledger behind can still report an earlier key.
-    if ([p.key, ...p.oldKeys, ...(p.nextKey ? [p.nextKey] : [])].some((k) => keyAddress(k) === address)) return false;
+    if ([p.key, ...p.oldKeys].some((k) => keyAddress(k) === address)) return false;
     const sign = () => Promise.reject(new Error(`${LABELS[name]} approves on their own phone`));
     this.moveTo(p, { address, sign });
     return true;
@@ -251,6 +259,8 @@ export class Org {
   async startRecovery(name: Name, admins: Name[]): Promise<Sent | Refused> {
     const p = this.data.people[name];
     const next = await this.newPhone();
+    const before = p.nextKey;
+    p.nextKey = next;
     const r = await invoke(
       this.data.payer,
       p.badge,
@@ -258,8 +268,10 @@ export class Org {
       [addr(next.publicKey())],
       [this.admins(admins), { kind: 'key', key: next }],
     );
-    if (r.ok) p.nextKey = next;
-    else this.data.spares.push(next);
+    if (!r.ok) {
+      p.nextKey = before;
+      this.data.spares.push(next);
+    }
     return r;
   }
 

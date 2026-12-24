@@ -169,7 +169,7 @@ The OpenZeppelin account was deployed once and never edited.
 
 ## Security model
 
-**48 contract tests passing** (41 in [`contracts/team-account/src/test.rs`](contracts/team-account/src/test.rs) and 7 in [`contracts/passkey/src/test.rs`](contracts/passkey/src/test.rs)). The team account's tests build real CAP-71 auth entries (account → badges → keys) and run them in the host's enforcing mode against the real badge WASM. Refusal tests check the exact contract error code, not just "it failed". Another 18 tests in [`sdk/test`](sdk/test) cover payment links, passkey signatures and the key check.
+**48 contract tests passing** (41 in [`contracts/team-account/src/test.rs`](contracts/team-account/src/test.rs) and 7 in [`contracts/passkey/src/test.rs`](contracts/passkey/src/test.rs)). The team account's tests build real CAP-71 auth entries (account → badges → keys) and run them in the host's enforcing mode against the real badge WASM. Refusal tests check the exact contract error code, not just "it failed". Another 21 tests in [`sdk/test`](sdk/test) cover payment links, passkey signatures, who holds which phone, and the key check.
 
 <details>
 <summary>All 48 contract test claims and test names</summary>

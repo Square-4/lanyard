@@ -209,6 +209,15 @@ export default function Playground() {
     }
   }
 
+  /** What the network says now. Also catches a change whose answer got lost. */
+  async function sync(org: Org) {
+    const now = await readOrg(describe(org, []));
+    for (const b of now.badges) org.noticeKey(b.name as Name, b.key);
+    // An invitation carries Bob's key, so it has to follow when that changes.
+    setInvite((shown) => shown && (org.isElsewhere('bob') ? null : inviteLink(org, 'bob')));
+    setState(now);
+  }
+
   async function run(task: Task, tourIndex?: number) {
     if (!org || busy) return;
     setError(null);
@@ -217,11 +226,10 @@ export default function Playground() {
       const step = toStep(steps.length + 1, task.title, task.who, await task.run(org));
       setSteps((s) => [...s, step]);
       if (tourIndex !== undefined) setTour((t) => ({ ...t, [tourIndex]: step }));
-      const now = await readOrg(describe(org, []));
-      org.noticeKey('bob', now.badges.find((b) => b.name === 'bob')!.key);
-      setState(now);
+      await sync(org);
     } catch (e) {
       setError(message(e));
+      await sync(org).catch(() => {});
     } finally {
       setBusy(null);
     }
