@@ -1,0 +1,29 @@
+name: Demo on Testnet
+
+# The README's two commands, from a clean checkout, on the three systems people
+# use. Started by hand: it needs Testnet to be up, so a red run here can mean
+# the network and not the code. CI covers the code.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    name: npm ci && npm run demo (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      # One at a time, so three new orgs don't ask Friendbot for money at once.
+      max-parallel: 1
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run demo

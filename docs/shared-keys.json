@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-24",
+  "listedAccounts": 508,
+  "sharedAccounts": 135,
+  "keys": 325,
+  "serviceKeysLeftOut": 17,
+  "keysOnAtLeast": {
+    "2": 126,
+    "3": 98,
+    "5": 69,
+    "10": 42,
+    "25": 23
+  },
+  "mostAccountsOneKeyIsOn": 188
+}

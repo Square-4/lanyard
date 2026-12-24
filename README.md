@@ -34,6 +34,8 @@ npm run demo
 
 `npm run demo` deploys a fresh org (four badges, three accounts) and runs [these 22 steps](#testnet-deployment) with new keys. It prints each step's transaction link or refusal reason and exits non-zero if anything differs from what's expected. It takes two to three minutes, mostly waiting for ledgers. Your run is saved to `deployments/last-run.json`, and its keys to `.secrets/` (gitignored).
 
+The same two commands passed from a clean checkout on [Linux](https://github.com/Square-4/lanyard/actions/runs/51644446642/job/159634828019), [Windows](https://github.com/Square-4/lanyard/actions/runs/51644446642/job/159634828381) and [macOS](https://github.com/Square-4/lanyard/actions/runs/51647834206/job/159646098198) (Intel) on 24 December 2026.
+
 Then look at your org:
 
 ```bash
@@ -77,9 +79,10 @@ A team's money on Stellar usually sits in multisig accounts: classic accounts wi
 
 ### Is this a real problem?
 
-Four examples, checked on 23 December 2026:
+Five signs that it is, checked on 23 and 24 December 2026:
 
 - **On Stellar itself.** The Stellar Development Foundation publishes [12 accounts](https://stellar.org/foundation/mandate) that hold its XLM. The same three keys are signers on 11 of them, and each of the 11 keeps its own list. Changing one of those keys means editing 11 lists. On all of mainnet, [one of these keys](https://horizon.stellar.org/accounts?limit=200&signer=GBZ3ZDKQAU2WDQA36OAPTOPQRZTSKTNEI6BERUBZRWS4GCIZJPXRUSVQ) signs for more than 25 accounts. The ledger doesn't say if a key is a person or a device, and nothing here suggests their setup is unsafe. It's just what a shared key costs today, even for the people who know Stellar best.
+- **Not only there.** stellar.expert's public directory lists 508 live accounts of exchanges, issuers, funds and apps, and 135 of them are shared. Of the 325 keys on those, 98 are on three or more shared accounts across mainnet, and 42 are on ten or more. Wallet services that co-sign for customers are left out. A key can be a person, a device or a server, and the ledger doesn't say which. Count it again with `node scripts/shared-keys.mjs` (last result: [`docs/shared-keys.json`](docs/shared-keys.json)).
 - **One person, three wallets.** In December 2025 TrueFi DAO needed [a proposal](https://snapshot.box/#/s:truefi-dao.eth/proposal/0xd26b5b97d84b472807a4f9bb948a44a1fa21ae74a361be46d8678e9b63f6c585) to replace one signer on its Treasury, Payroll and Plume wallets. (Those are Safe wallets, not Stellar.)
 - **Missing one is enough.** In December 2023 attackers got into Ledger's Connect Kit through a former employee. Ledger had removed that person's access to its other systems, but [not to NPMJS](https://www.ledger.com/blog/security-incident-report). That was a software account, not a wallet, but it's the same mistake: many places to remove one person from, and one was missed.
 - **It has its own checklist.** The Security Alliance has [a page on leaving a multisig](https://frameworks.securityalliance.org/multisig-for-protocols/offboarding). Its example deadlines run from 48 hours to 14 days, depending on the risk. With a badge, removal is one change, and every account refuses the person from that ledger on.
@@ -324,7 +327,7 @@ cli/                     `npm run demo` (the 22 steps), `demo:openzeppelin`, `st
 web/                     the page (React + Vite, on GitHub Pages), on top of the same SDK; Phone.tsx is the phone's side
 examples/openzeppelin    OpenZeppelin's smart account, unmodified, for the demo above
 deployments/             testnet.json (reference run) and the deployed WASMs
-scripts/                 the two-browser test, copy-wasm, TTL keys and extend
+scripts/                 the two-browser test, the shared-key count, copy-wasm, TTL keys and extend
 ```
 
 ## Limits (honest notes)
