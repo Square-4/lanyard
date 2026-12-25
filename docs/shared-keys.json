@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-24",
+  "date": "2026-12-25",
   "listedAccounts": 508,
   "sharedAccounts": 135,
   "keys": 325,
@@ -11,5 +11,19 @@
     "10": 42,
     "25": 23
   },
-  "mostAccountsOneKeyIsOn": 188
+  "mostAccountsOneKeyIsOn": 188,
+  "withoutFoundation": {
+    "keysOnAtLeast3": 89,
+    "canSignFor": {
+      "accounts": 656,
+      "xlm": 272835197,
+      "usdc": 677076
+    },
+    "keysThatPayAlone": 44,
+    "canPayAloneFrom": {
+      "accounts": 228,
+      "xlm": 1662667,
+      "usdc": 182928
+    }
+  }
 }

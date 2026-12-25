@@ -6,6 +6,8 @@
 
 Shared accounts keep a list of keys, and every account has its own. So one person leaving, or one lost phone, means editing each account that person is on. Miss one and the key can still spend.
 
+On Stellar mainnet, [44 keys](#is-this-a-real-problem) that sit on three or more shared accounts can each pay from some of them with no second approval. Those accounts hold 1.66 million XLM and $183,000 in USDC, nearly all of it in eight accounts.
+
 Lanyard gives each person one *badge*: a small contract that says who they are, which org vouches for them and which key they use today. Team accounts (Ops, Payroll, the org's admin account) list badges, never keys. These things then happen **once**, on the badge:
 
 | Event | What you do | What happens on every account |
@@ -79,10 +81,10 @@ A team's money on Stellar usually sits in multisig accounts: classic accounts wi
 
 ### Is this a real problem?
 
-Five signs that it is, checked on 23 and 24 December 2026:
+Five signs that it is, checked on 23 to 25 December 2026:
 
 - **On Stellar itself.** The Stellar Development Foundation publishes [12 accounts](https://stellar.org/foundation/mandate) that hold its XLM. The same three keys are signers on 11 of them, and each of the 11 keeps its own list. Changing one of those keys means editing 11 lists. On all of mainnet, [one of these keys](https://horizon.stellar.org/accounts?limit=200&signer=GBZ3ZDKQAU2WDQA36OAPTOPQRZTSKTNEI6BERUBZRWS4GCIZJPXRUSVQ) signs for more than 25 accounts. The ledger doesn't say if a key is a person or a device, and nothing here suggests their setup is unsafe. It's just what a shared key costs today, even for the people who know Stellar best.
-- **Not only there.** stellar.expert's public directory lists 508 live accounts of exchanges, issuers, funds and apps, and 135 of them are shared. Of the 325 keys on those, 98 are on three or more shared accounts across mainnet, and 42 are on ten or more. Wallet services that co-sign for customers are left out. A key can be a person, a device or a server, and the ledger doesn't say which. Count it again with `node scripts/shared-keys.mjs` (last result: [`docs/shared-keys.json`](docs/shared-keys.json)).
+- **Not only there.** stellar.expert's public directory lists 508 live accounts of exchanges, issuers, funds and apps, and 135 of them are shared. Of the 325 keys on those, 98 are on three or more shared accounts across mainnet, and 42 are on ten or more. Wallet services that co-sign for customers are left out. A key can be a person, a device or a server, and the ledger doesn't say which. Without the Foundation's own keys, 89 are on three or more, and 44 of those can pay alone from at least one shared account: 228 accounts in all, holding 1,662,667 XLM and 182,928 USDC on 25 December 2026. About 97% of that is in eight accounts. Count it again with `node scripts/shared-keys.mjs` (last result: [`docs/shared-keys.json`](docs/shared-keys.json)).
 - **One person, three wallets.** In December 2025 TrueFi DAO needed [a proposal](https://snapshot.box/#/s:truefi-dao.eth/proposal/0xd26b5b97d84b472807a4f9bb948a44a1fa21ae74a361be46d8678e9b63f6c585) to replace one signer on its Treasury, Payroll and Plume wallets. (Those are Safe wallets, not Stellar.)
 - **Missing one is enough.** In December 2023 attackers got into Ledger's Connect Kit through a former employee. Ledger had removed that person's access to its other systems, but [not to NPMJS](https://www.ledger.com/blog/security-incident-report). That was a software account, not a wallet, but it's the same mistake: many places to remove one person from, and one was missed.
 - **It has its own checklist.** The Security Alliance has [a page on leaving a multisig](https://frameworks.securityalliance.org/multisig-for-protocols/offboarding). Its example deadlines run from 48 hours to 14 days, depending on the risk. With a badge, removal is one change, and every account refuses the person from that ledger on.
