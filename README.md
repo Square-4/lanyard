@@ -2,6 +2,8 @@
 
 **Someone leaves the team. Revoke one badge, and every shared account on Stellar refuses them.**
 
+[Try it in your browser](https://square-4.github.io/lanyard/#try) · [For judges](#for-judges) · [How to run](#how-to-run)
+
 ![Dave pays from two accounts, two admins revoke his badge, and both accounts refuse him](docs/screenshots/leaving.gif)
 
 Shared accounts keep a list of keys, and every account has its own. So one person leaving, or one lost phone, means editing each account that person is on. Miss one and the key can still spend.
@@ -23,6 +25,22 @@ When a payment needs approval, the account delegates the check to the badges att
 It opens an org of your own on Testnet in under a minute. Then you pay bills, let someone go and lose a phone, and see what the network allows. The keys are made in the tab and forgotten when you close it.
 
 **You can bring your phone, too.** Press *Show the code*, scan it, and Bob's badge moves to a passkey on your phone. Ask for a payment on the computer and approve it on the phone with your fingerprint or face. No app, no wallet, and no server in between.
+
+## For judges
+
+Two quick ways to check that it works:
+
+- **In the browser, no install:** open [Try it yourself](https://square-4.github.io/lanyard/#try) and press **Do it** through the nine steps. You let Dave go in one step, and then two accounts refuse him. Every result links to its transaction or names the contract error.
+- **On your machine:** `npm ci && npm run demo`. It makes a new org on Testnet, runs 22 steps in two to three minutes, and stops if any step ends differently than it should. Seven of them are meant to be refused.
+
+Where to look for each part of the score:
+
+| | |
+|---|---|
+| **Working product** | [All 22 steps with their transactions](#testnet-deployment), and [approving a payment from a phone](#on-a-phone) |
+| **Innovation** | [How it works](#how-it-works): accounts list people's badges instead of keys, using CAP-71. [OpenZeppelin's smart account](#works-with-openzeppelins-smart-account) accepts a badge without any change to its code |
+| **Market fit** | [What mainnet looks like today](#is-this-a-real-problem), and a [key check](https://square-4.github.io/lanyard/#check) that works on real accounts now |
+| **Code quality** | [Which test covers which security claim](#security-model), and [what it doesn't do](#limits-honest-notes) |
 
 ## How to run
 
